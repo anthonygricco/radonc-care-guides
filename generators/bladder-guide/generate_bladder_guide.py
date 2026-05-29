@@ -41,13 +41,13 @@ MARGIN_B = 0.85 * inch
 
 # ── Defaults (overridable) ─────────────────────────────────────
 DEFAULTS = dict(
-    doctor_name   = "Anthony Ricco, MD",
+    doctor_name   = "Sarah Chen, MD",
     specialty     = "Radiation Oncology",
-    institution   = "Main Line Health",
-    locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
-    address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
-    address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
+    institution   = "Pacific Northwest Cancer Center",
+    locations     = "Seattle Main Campus & Bellevue Clinic",
+    phone         = "1.800.555.1234",
+    address_1     = "500 University Boulevard · Suite 200 · Seattle, WA 98195",
+    address_2     = "1200 Bellevue Way NE · Cancer Pavilion, 3rd Floor · Bellevue, WA 98004",
     version       = "1.1",
     version_date  = "March 2026",
     patient_name  = "",          # blank = generic guide
