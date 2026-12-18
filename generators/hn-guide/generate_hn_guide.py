@@ -78,11 +78,11 @@ def make_styles():
     )
     s["section_title"] = ParagraphStyle(
         "section_title", fontName="Helvetica-Bold", fontSize=18,
-        leading=24, textColor=NAVY, spaceBefore=18, spaceAfter=8,
+        leading=24, textColor=NAVY, spaceBefore=18, spaceAfter=8, keepWithNext=True,
     )
     s["subsection"] = ParagraphStyle(
         "subsection", fontName="Helvetica-Bold", fontSize=13,
-        leading=17, textColor=TEAL, spaceBefore=14, spaceAfter=4,
+        leading=17, textColor=TEAL, spaceBefore=14, spaceAfter=4, keepWithNext=True,
     )
     s["body"] = ParagraphStyle(
         "body", fontName="Helvetica", fontSize=10.5,
@@ -107,7 +107,7 @@ def make_styles():
     )
     s["golden_rule"] = ParagraphStyle(
         "golden_rule", fontName="Helvetica-Bold", fontSize=11,
-        leading=15, textColor=NAVY, spaceBefore=6, spaceAfter=2,
+        leading=15, textColor=NAVY, spaceBefore=6, spaceAfter=2, keepWithNext=True,
     )
     s["golden_body"] = ParagraphStyle(
         "golden_body", fontName="Helvetica", fontSize=10.5,
@@ -333,11 +333,13 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # ── SECTION 1: SKIN CARE ────────────────────────────────
     story.append(section("Section 1 — Skin Care"))
     story.append(sub("Infection-Prevention Skin Care for Selected Patients"))
-    story.append(body("Routine germ-removal treatment is not needed for every person receiving "
-                      "head-and-neck radiation. Ask your care team whether you need any special "
-                      "infection-prevention skin care. Keep any prescribed cleanser away from your "
-                      "eyes, ears, nose, and mouth. Do not use it on open or wet skin unless your care "
-                      "team gives you specific instructions."))
+    story.append(body("Routine bacterial decolonization (such as a prescription nasal ointment and "
+                      "antibacterial skin wash) is not used for every person receiving head-and-neck "
+                      "radiation \u2014 most trial evidence so far is in breast radiation \u2014 but some teams "
+                      "consider it selectively for patients at higher risk of skin infection. Ask your "
+                      "care team whether any special infection-prevention skin care applies to you. "
+                      "Keep any prescribed antibacterial skin wash away from your eyes, ears, nose, and mouth, and do "
+                      "not use it on open or wet skin unless your care team gives specific instructions."))
 
     story.append(sub("Daily Skin Maintenance"))
     story.append(bullet("<b>Wash:</b> Lukewarm water with mild, fragrance-free soap (Dove Sensitive, Cetaphil). "

@@ -1,6 +1,6 @@
 # radonc-care-guides
 
-**19 free, evidence-based patient supportive care guides.**
+**20 free, evidence-based patient supportive care guides.**
 
 Each guide is a standalone Python script that generates a print-ready PDF. Customize with your physician name, institution, locations, and phone number.
 
@@ -8,11 +8,12 @@ Each guide includes a 4-page **My Treatment Journal** appendix so patients can t
 
 ## Guides
 
-### Disease Sites (13)
+### Disease Sites (14)
 | Guide | Key Topics | Pages |
 |-------|-----------|-------|
 | Head & Neck | Mouth sores, swallowing, skin, feeding tubes, taste | 18 |
 | GI (Rectal & Anal) | Perineal skin, diarrhea, bladder, sexual health | 21 |
+| Upper GI (Pancreas / Liver / Gastric) | Antiemetics, PERT enzymes, cholangitis, RILD, ulcer safety | 14 |
 | GYN | Vaginal health, brachytherapy, menopause, fertility | 21 |
 | Lung | Esophagitis, cough, pneumonitis, breathing exercises | 15 |
 | Esophageal | Swallowing, feeding tubes, pain, acid reflux | 17 |
@@ -86,7 +87,7 @@ A free online customizer is available at [anthonyriccomd.com/guides](https://www
 All guides cite current clinical guidelines, FDA labels, and landmark trials:
 
 - NCCN Clinical Practice Guidelines, 2025–2026 editions
-- ASTRO Clinical Practice Guidelines (including 2026 Bladder Cancer and Prostate Hypofractionation guidelines)
+- ASTRO Clinical Practice Guidelines (including 2026 Bladder Cancer, Prostate Hypofractionation, and Pancreatic Cancer guidelines)
 - MASCC/ISOO Consensus Statements (oral mucositis, supportive care)
 - ESPEN Practical Guideline: Clinical Nutrition in Cancer, 2021 (and ASPEN 2026)
 - Landmark trials: PACIFIC, ADRIATIC, KEYNOTE-689, CHALLENGE, EF-14
@@ -96,7 +97,7 @@ All guides cite current clinical guidelines, FDA labels, and landmark trials:
 - **1.1 (March 2026):** structured peer review checking every statistical claim, dosing recommendation, and screening interval against current literature.
 - **1.2 (August 2026):** three-source review of every guide (literature sweep, OpenEvidence, model review). Patient-directed doses and rigid schedules removed where sources disagreed.
 - **1.3 (November 2026):** consistency audit. Removed leftovers the August edits missed (duplicated paragraphs, contradicting old text, an editor's note printed in the Skin guide, unescaped "H&N"), fixed outdated facts, restored clinic phone lines and November 2026 FDA warnings.
-- **1.4 (December 2026):** 4-model council + primary-source audit (OpenEvidence, UpToDate, Mednet, FDA/ASTRO/NCCN). Added explicit 911/ER/same-day Action columns across all red-flag tables, added missing 911/ED routing in Bladder and GI and Prostate contact page, standardized fever wording (`100.4°F / 38.0°C or higher`), incorporated Oct–Dec 2026 evidence (FDA dostarlimab dMMR rectal approval, ASTRO 2026 bladder & prostate guidelines, NCCN 2026 lymphoma regimens/surveillance, FDA Dec 17 2026 Glemway approval, CDC smoking timeline), fixed XML escaping on custom inputs, removed Helvetica-corrupting Unicode glyphs, fixed GI running headers/page numbers, and aligned/consolidated the website timeline.
+- **1.4 (December 2026):** 4-model council + primary-source audit (OpenEvidence, UpToDate, Mednet, FDA/ASTRO/NCCN). Added Guide #20 (Upper GI & Hepatobiliary: Pancreas, Liver, Biliary, Gastric with ASTRO 2026 Pancreatic Cancer Guideline), explicit 911/ER/same-day Action columns across all red-flag tables, added missing 911/ED routing in Bladder and GI and Prostate contact page, standardized fever wording (`100.4°F (38.0°C) or higher`), incorporated Oct–Dec 2026 evidence (FDA dostarlimab dMMR rectal approval, ASTRO 2026 bladder, prostate & pancreatic guidelines, NCCN 2026 lymphoma regimens/surveillance, FDA Dec 17 2026 Glemway approval, CDC/ACS smoking timeline), fixed XML escaping on custom inputs, removed Helvetica-corrupting Unicode glyphs, fixed GI running headers/page numbers, and aligned/consolidated the website timeline.
 
 Head & Neck is one major version ahead (3.4), Obesity Medicine is 2.4, Smoking Cessation is 1.5.
 

@@ -289,6 +289,14 @@ FOCUS_SYMPTOMS_BY_GUIDE: dict[str, list[str]] = {
         "Late effects",
         "Questions / goals",
     ],
+    "upper-gi": [
+        "Nausea / vomiting",
+        "Appetite & weight",
+        "Belly or back pain",
+        "Stool / enzymes",
+        "Fatigue / energy",
+        "Jaundice / belly swelling",
+    ],
 }
 
 
