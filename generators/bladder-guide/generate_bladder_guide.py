@@ -8,17 +8,19 @@ from __future__ import annotations
 
 import sys
 import os
-from datetime import datetime
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from xml.sax.saxutils import escape as xml_escape
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
-from reportlab.lib.colors import HexColor, white, black
+from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
+    PageBreak, HRFlowable
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -45,13 +47,16 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
+
+def esc(val) -> str:
+    return xml_escape(str(val))
 
 
 # ── Styles ─────────────────────────────────────────────────────
@@ -281,63 +286,66 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(30))
 
     if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" \u2014 {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    _cov_loc = " \u2014 ".join(p for p in [esc(cfg["institution"]), esc(cfg["locations"])] if p)
+    if _cov_loc:
+        story.append(Paragraph(_cov_loc, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based protocols from BC2001, BCON, EAU 2025, NCCN, and clinical practice guidelines",
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
+    story.append(Paragraph("Evidence-based protocols from ASTRO 2026, BC2001, BCON, EAU 2026, NCCN, and clinical practice guidelines",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── WELCOME ─────────────────────────────────────────────
     story.append(section("Welcome to Your Treatment"))
     story.append(body("You have been diagnosed with bladder cancer. Your treatment is <b>trimodality therapy: "
-                      "transurethral resection (TURBT) plus concurrent chemoradiation</b>. This is a bladder-sparing "
-                      "approach designated as <b>NCCN category 1</b> (highest level of evidence and consensus). "
-                      "It allows you to <b>keep your bladder</b> while achieving cure rates comparable to "
-                      "radical surgery in properly selected patients."))
+                      "transurethral resection (TURBT) plus concurrent chemoradiation</b>. This is a "
+                      "<b>guideline-supported treatment intended to cure</b> for selected people with "
+                      "muscle-invasive bladder cancer. It may allow you to keep your bladder instead of having "
+                      "bladder-removal surgery. Ask your care team why this approach fits your cancer and health."))
     story.append(spacer(6))
 
-    story.append(body("Your treatment regimen: <b>55 Gy in 20 fractions over 4 weeks</b> (hypofractionated RT, now "
-                      "standard per BC2001/BCON meta-analysis) <b>plus concurrent chemotherapy</b> (usually cisplatin-based). "
-                      "This combination attacks cancer from two angles simultaneously."))
+    story.append(body("Under the 2026 ASTRO bladder cancer guideline, both <b>55 Gy in 20 treatments (about 4 weeks)</b> "
+                      "and <b>64\u201364.8 Gy in 32\u201336 treatments (about 6\u20137 weeks)</b> are standard guideline-recommended "
+                      "schedules for bladder-only trimodality therapy, paired with concurrent radiosensitizing chemotherapy. "
+                      "Your care team selects the radiation schedule and chemotherapy medicine that best fit your cancer and health."))
     story.append(spacer(6))
 
-    story.append(body("<b>What to expect:</b> 5-year bladder preservation rates are <b>60\u201390%</b> with this approach, "
-                      "and long-term survival outcomes are <b>comparable to radical cystectomy</b> in properly selected patients. "
-                      "Side effects are cumulative, peak in weeks 3\u20134 of treatment, and <b>most resolve completely within "
-                      "6\u201312 weeks post-RT</b>."))
+    story.append(body("Studies suggest that carefully selected people may have cancer outcomes similar to people "
+                      "who have bladder-removal surgery. No completed randomized trial has shown that the treatments "
+                      "are equal. Many short-term side effects improve after treatment, but some people have lasting "
+                      "urinary or bowel changes or later need bladder surgery. Ask your team what outcomes are most "
+                      "relevant to you."))
     story.append(spacer(6))
-
-    story.append(callout("<b>Core message:</b> This is not surgery. You will recover your bladder function. "
-                         "This guide tells you exactly what to expect and how to manage each side effect."))
 
     # ── TIMELINE ─────────────────────────────────────────────
     story.append(section("Your Treatment Timeline"))
-    story.append(body("Most patients follow this symptom pattern. Your experience may vary, but this gives "
-                      "you a roadmap:"))
+    story.append(body("Most patients on a 4-week schedule follow this symptom pattern (if your plan is 6\u20137 weeks, "
+                      "peak symptoms occur later in treatment). Your experience may vary, but this gives you a roadmap:"))
     story.append(spacer(4))
 
     timeline_data = [
         ["The Setup\n(Week 1)",
-         "Minimal urinary symptoms. Mild or no bowel changes. Start bladder diary now. Begin pelvic floor "
-         "exercises today\u2014this is the best time to prevent incontinence later."],
+         "Minimal urinary symptoms. Mild or no bowel changes. Start a bladder diary now. Ask your care team "
+         "whether pelvic floor physical therapy is right for you."],
         ["The Ramp Up\n(Weeks 2\u20133)",
-         "Urinary frequency increases (8\u201312x/day). Mild urgency. Dysuria (burning with void) mild. "
-         "Diarrhea may begin. Early fatigue. Skin erythema (redness) in pelvic area."],
+         "Urinary frequency increases. Mild urgency and mild burning with urination may begin. "
+         "Loose stools or early fatigue may start. Mild skin irritation may occur, depending on the area treated."],
         ["The Peak\n(Weeks 3\u20134)",
-         "Urgency, frequency, and dysuria are strongest. Nocturia common (waking 3\u20135x/night). "
-         "Hematuria possible (pink to red urine). Bowel symptoms peak\u2014diarrhea 2\u20136x/day, tenesmus. "
-         "Fatigue significant. This is the hardest week\u2014we have medications to help."],
+         "You may urinate more often, feel a sudden need to go, or have burning with urination. You may also "
+         "wake more often at night, have loose stools, or feel tired. Symptoms are often strongest near the "
+         "end of treatment. Report blood in the urine to your care team."],
         ["The Recovery\n(2\u20138 weeks post-RT)",
-         "Urinary symptoms gradually improve. Frequency decreases, urgency subsides, dysuria resolves. "
-         "Bowel symptoms improve rapidly (within 2 weeks). Fatigue persists but steadily improves. "
-         "Most acute effects resolved by 6\u201312 weeks."],
+         "Urinary symptoms gradually improve. Frequency decreases, urgency eases, and burning usually improves. "
+         "Bowel symptoms often improve within a few weeks. Fatigue persists but steadily improves. "
+         "Most acute effects improve by 6\u201312 weeks, though some symptoms can persist."],
     ]
     story.append(table_green(
         ["Phase", "What Happens"],
@@ -352,22 +360,23 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     rules = [
         ("1. Track Your Bladder with a Diary",
-         "<b>Void regularly every 2\u20133 hours.</b> Do not hold urine for prolonged periods\u2014this "
-         "increases pressure and irritation. Keep a bladder diary (voiding times, volumes, episodes of "
-         "incontinence). This data guides our treatment adjustments and reveals patterns. <b>Bladder training "
-         "during RT preserves long-term function.</b>"),
+         "A bladder diary can help you and your team track symptoms. During treatment, urinate when you need "
+         "to and do not force yourself to hold painful urgency."),
         ("2. Stay Ahead of Urinary Symptoms",
-         "Take medications on schedule; do not wait until urgency is unbearable. Phenazopyridine (200 mg "
-         "three times daily, max 2 days; causes orange urine), oxybutynin (5\u201310 mg TID), and tamsulosin "
-         "(0.4\u20130.8 mg daily) are all available. <b>Tell us immediately if symptoms are uncontrolled.</b>"),
+         "Burning, urgency, bladder spasms, and a weak urine stream can have several causes. Tell your care "
+         "team before taking a bladder medicine. They may test your urine, check your kidney function, or see "
+         "whether your bladder is emptying. Some medicines can cause dizziness, constipation, confusion, or "
+         "trouble passing urine. Take only the medicine on your personal medication list. Ask your care team "
+         "how and when to take it."),
         ("3. Hydrate Smart",
-         "<b>Drink 1.5\u20132 liters of water daily</b> to dilute urine and reduce irritation. Taper water "
-         "intake after 6 PM to minimize nocturia. <b>Absolutely avoid:</b> coffee, citrus juice, alcohol, "
-         "carbonated drinks, and spicy foods\u2014all irritate the bladder. Switch to water, milk, herbal tea."),
+         "Follow the fluid goal from your care team. Your needs may change with diarrhea, vomiting, kidney or "
+         "heart disease, urinary blockage, or chemotherapy. Keep your usual diet while your bowels feel well. "
+         "If diarrhea starts, try smaller meals and limit only the foods that clearly make symptoms worse. Ask "
+         "for an oncology dietitian if you are losing weight, eating very little, or unsure what to eat."),
         ("4. Protect Your Pelvic Floor",
-         "<b>Kegel exercises 3 times daily starting now.</b> These are the #1 thing preserving long-term "
-         "continence. We strongly recommend a pelvic floor PT referral. Exercises are free, proven, "
-         "and essential."),
+         "Pelvic floor therapy may help some people with leakage, urgency, pelvic pain, or sexual concerns. "
+         "A therapist can tell whether strengthening, relaxation, or another approach fits your symptoms. "
+         "Kegels are not right for every bladder problem."),
     ]
     for title, txt in rules:
         story.append(Paragraph(title, ST["golden_rule"]))
@@ -378,180 +387,166 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("Urinary toxicity is the primary side effect of bladder RT. Here is how to manage each symptom:"))
     story.append(spacer(4))
 
-    story.append(sub("Frequency & Urgency"))
-    story.append(body("You will urinate far more often than usual, sometimes 15\u201320x/day during peak weeks. "
-                      "Urgency (sudden, hard-to-control need to go) is the most bothersome symptom for most patients."))
-    story.append(bullet("<b>Bladder training:</b> Void on a timed schedule (every 2\u20133 hours), not on demand. "
-                        "This retrains your bladder. Gradually extend the interval by 15\u201330 min."))
-    story.append(bullet("<b>Medications:</b> Oxybutynin (5\u201310 mg 3x/day) reduces bladder spasms and urgency. "
-                        "Tamsulosin (0.4\u20130.8 mg daily) improves urine flow."))
-    story.append(bullet("<b>Fluid management:</b> Sip water throughout the day rather than drinking large amounts "
-                        "at once. Avoid caffeine and alcohol."))
+    story.append(sub("Frequency &amp; Urgency"))
+    story.append(body("You may urinate far more often than usual during peak weeks. "
+                      "Urgency (sudden, hard-to-control need to go) is often the most bothersome symptom."))
+    story.append(bullet("<b>Listen to your bladder:</b> During treatment, urinate when you need to and do not force "
+                        "yourself to hold painful urgency. Use a bladder diary to share patterns with your team."))
+    story.append(bullet("<b>Bladder medicines:</b> Tell your care team before taking any bladder medicine (see Golden "
+                        "Rule 2). They may test your urine or check bladder emptying first, and will review safe options for you."))
+    story.append(bullet("<b>Fluid management:</b> Sip fluids throughout the day following your care team\u2019s fluid goal. "
+                        "Limit drinks such as caffeine or alcohol if they clearly worsen your bladder symptoms."))
     story.append(spacer(4))
 
     story.append(sub("Dysuria (Burning with Urination)"))
-    story.append(body("This is radiation cystitis\u2014the bladder lining is inflamed. Peaks weeks 3\u20134."))
-    story.append(bullet("<b>Phenazopyridine (Azo):</b> 200 mg three times daily for up to 2 days. "
-                        "Turns urine orange/red (normal). Do NOT use beyond 2 consecutive days."))
-    story.append(bullet("<b>Sitz baths:</b> Warm (not hot) 15\u201320 min, 2\u20134x/day. Adds ~$5/month for Epsom salts."))
-    story.append(bullet("<b>Hydration:</b> Counterintuitive, but dilute urine irritates less than concentrated."))
+    story.append(body("This is radiation cystitis\u2014the bladder lining is inflamed, often peaking near the end of treatment."))
+    story.append(bullet("<b>Medications:</b> Tell your care team before taking any urinary pain or bladder medicine "
+                        "(see Golden Rule 2). They will check for infection before recommending relief options."))
+    story.append(bullet("<b>Sitz baths:</b> Warm (not hot) water soaks may soothe irritation; ask your care team how often."))
+    story.append(bullet("<b>Hydration:</b> Follow your care team\u2019s fluid goal\u2014dilute urine generally irritates less than concentrated urine."))
     story.append(spacer(4))
 
     story.append(sub("Hematuria (Blood in Urine)"))
-    story.append(body("Some pink/reddish tinge is <b>normal and expected</b> during weeks 2\u20134. "
-                      "The bladder lining is breaking down."))
-    story.append(bullet("<b>Expect:</b> Blood clots in 5\u201310% of patients. Alarm bells: heavy bleeding, "
-                        "large clots blocking urine flow, dizziness, or shortness of breath."))
-    story.append(bullet("<b>Call immediately if:</b> You cannot urinate due to clots, bleeding is heavy/continuous, "
-                        "or you feel faint."))
+    story.append(body("Blood in the urine can happen during or after treatment, but it should still be reported. Call "
+                      "your care team the same day for new or increasing blood. Go to the emergency department now "
+                      "if you cannot urinate, pass large clots, have heavy bleeding, feel faint, or have trouble "
+                      "breathing. Blood after treatment must be checked for causes such as infection, a stone, "
+                      "treatment injury, or cancer."))
+    story.append(bullet("<b>Go to the emergency department now if:</b> You cannot urinate due to clots, bleeding is heavy/continuous, "
+                        "or you pass large clots. <b>Call 911</b> if you faint or have severe trouble breathing."))
     story.append(spacer(4))
 
     story.append(sub("Incontinence"))
-    story.append(body("Stress (leakage with cough/sneeze) or urge (sudden leakage) incontinence affects 20\u201330% "
-                      "during peak treatment. Good news: <b>pelvic floor exercises prevent most of this.</b>"))
-    story.append(bullet("<b>Pads:</b> Use absorbent pads (Depend/Tena, ~$15 for 30-count). Not weakness\u2014protection."))
-    story.append(bullet("<b>Pelvic floor exercises:</b> 10\u201320 Kegels, three times daily. Hold each contraction 3\u20135 sec."))
-    story.append(bullet("<b>Pelvic floor PT:</b> Highly recommended. Ask for referral. Shows dramatic improvement."))
+    story.append(body("Stress (leakage with cough/sneeze) or urge (sudden leakage) incontinence can occur during or after "
+                      "treatment. Pelvic floor physical therapy may help some people manage leakage or urgency."))
+    story.append(bullet("<b>Pads:</b> Use absorbent pads (such as Depend or Tena). They are protection, not weakness."))
+    story.append(bullet("<b>Individualized pelvic floor care:</b> Kegels are not right for every bladder problem. Ask "
+                        "your care team or a pelvic floor physical therapist whether strengthening, relaxation, or "
+                        "another approach fits your symptoms."))
+    story.append(bullet("<b>Pelvic floor PT:</b> Ask your team for a referral to a pelvic floor physical therapist for "
+                        "a personalized evaluation."))
 
     # ── SECTION 2: BLADDER HEALTH & PELVIC FLOOR ──────────────
-    story.append(section("2. Bladder Health & Pelvic Floor Exercises"))
+    story.append(section("2. Bladder Health &amp; Pelvic Floor Support"))
 
     story.append(sub("Keeping a Bladder Diary"))
-    story.append(body("Track this information for 3\u20135 days. Bring to your appointments:"))
-    story.append(bullet("<b>Void times:</b> Exact time of each urination"))
-    story.append(bullet("<b>Volumes:</b> Estimate (e.g., \u201cfilled bladder, full stream\u201d vs. \u201csmall void\u201d)"))
-    story.append(bullet("<b>Incontinence episodes:</b> Time, amount, trigger (cough, urgency, etc.)"))
-    story.append(bullet("<b>Symptoms:</b> Dysuria, urgency level (1\u201310 scale), nocturia (number of nighttime voids)"))
+    story.append(body("Tracking your urinary symptoms for 3\u20135 days can help your care team tailor your plan. Bring your notes to appointments:"))
+    story.append(bullet("<b>Void times:</b> Approximate time of each urination"))
+    story.append(bullet("<b>Volumes:</b> Estimate (e.g., \u201cfull stream\u201d vs. \u201csmall void\u201d)"))
+    story.append(bullet("<b>Incontinence episodes:</b> Time, amount, and trigger (cough, urgency, etc.)"))
+    story.append(bullet("<b>Symptoms:</b> Burning, urgency level (1\u201310 scale), and nighttime voids"))
     story.append(spacer(4))
 
-    story.append(sub("Bladder Training Technique"))
-    story.append(body("The goal: retrain your bladder to hold more volume and reduce frequency."))
-    story.append(numbered(1, "<b>Start now:</b> Void on a strict schedule (e.g., 8 AM, 10 AM, 12 PM, etc.) "
-                              "every 2 hours."))
-    story.append(numbered(2, "<b>Suppress urgency:</b> If you feel urgency between voids, sit down and use "
-                              "pelvic floor contractions (Kegels) to delay. Wait 15 min if possible."))
-    story.append(numbered(3, "<b>Gradually extend:</b> Every 3\u20135 days, add 15\u201330 minutes to the interval. "
-                              "Goal: 3\u20134 hours between voids (normal is 4\u20136 hours)."))
-    story.append(numbered(4, "<b>Post-RT:</b> Continue for 3\u20136 months. Conditioning helps maintain gains."))
-    story.append(spacer(4))
-
-    story.append(sub("Kegel Exercise Technique"))
-    story.append(body("The correct technique:"))
-    story.append(numbered(1, "<b>Identify the muscles:</b> Next time you urinate, try to stop the stream midway. "
-                              "Those are your pelvic floor muscles. (Do this once to identify; do not make a habit of "
-                              "stopping mid-stream.)"))
-    story.append(numbered(2, "<b>Contraction:</b> Tighten those muscles as if you\u2019re stopping urine flow. "
-                              "Hold for 3\u20135 seconds."))
-    story.append(numbered(3, "<b>Relax:</b> Release completely for 3\u20135 seconds."))
-    story.append(numbered(4, "<b>Repetition:</b> Do 10\u201320 contractions, three times daily (morning, afternoon, "
-                              "evening). Every day, for life."))
-    story.append(spacer(4))
-
-    story.append(callout("<b>Pro tip:</b> Do Kegels during routine activities\u2014brushing teeth, driving, "
-                         "watching TV. Free, invisible, effective."))
+    story.append(sub("Pelvic Floor Therapy &amp; Bladder Habits"))
+    story.append(body("During treatment, urinate when you need to and do not force yourself to hold painful urgency. "
+                      "Pelvic floor therapy may help some people with leakage, urgency, pelvic pain, or sexual concerns. "
+                      "<b>Kegels are not right for every bladder problem</b>\u2014tight or irritated pelvic floor muscles "
+                      "sometimes need relaxation rather than strengthening. Ask your care team or a pelvic floor "
+                      "physical therapist which approach and timing fit your symptoms."))
     story.append(spacer(4))
 
     story.append(sub("Pelvic Floor Physical Therapy"))
-    story.append(body("A specialized PT can teach advanced techniques, biofeedback, and personalized exercise progressions. "
-                      "<b>Ask for a referral.</b> Insurance usually covers it. Outcomes are excellent: 60\u201380% report "
-                      "significant improvement in incontinence."))
+    story.append(body("A specialized pelvic floor physical therapist can evaluate your pelvic muscles, teach safe "
+                      "strengthening or relaxation techniques, and create an individualized plan as you heal. "
+                      "<b>Ask for a referral.</b> Many patients report meaningful improvement in urinary control."))
     story.append(spacer(4))
 
     story.append(sub("Cranberry for UTI Prevention"))
-    story.append(body("Radiation-exposed bladders are at higher risk for UTI. Cranberry is <b>not a myth</b>: "
-                      "a 2023 Cochrane review found a <b>53% reduction in UTI risk</b> among RT patients taking cranberry."))
-    story.append(bullet("<b>Dosing:</b> 12 oz fresh juice daily OR cranberry supplement (400\u2013500 mg PAC/proanthocyanidins). "
-                        "Equivalent brands: Ocean Spray juice, Nature\u2019s Bounty/Natrol supplements."))
-    story.append(bullet("<b>Cost:</b> ~$10\u201330/month. Worthwhile investment."))
-    story.append(bullet("<b>Note:</b> Does NOT treat active UTI; it is preventive. Also avoid in patients on warfarin."))
+    story.append(body("Cranberry does not treat radiation irritation or an active urine infection. It may lower "
+                      "infection risk for some people, but the best product is not known. Do not use it instead of a "
+                      "urine test or antibiotics when an infection is suspected. Ask your care team before taking a "
+                      "supplement."))
+    story.append(bullet("<b>Note:</b> Does not treat active UTI. Tell your care team if you take warfarin or other blood thinners."))
 
     # ── SECTION 3: BOWEL CARE ────────────────────────────────
-    story.append(section("3. Bowel & Rectal Care"))
-    story.append(body("40\u201370% of bladder RT patients experience diarrhea, usually in weeks 3\u20134. "
-                      "Excellent management strategies exist."))
+    story.append(section("3. Bowel &amp; Rectal Care"))
+    story.append(body("Diarrhea or loose stools are common during pelvic radiation, often beginning mid-treatment. "
+                      "Your care team can help manage these symptoms safely."))
     story.append(spacer(4))
 
     story.append(sub("Diet During Treatment"))
-    story.append(body("<b>Low-residue diet minimizes diarrhea.</b> Avoid high-fiber, dairy, fatty/fried, and spicy foods."))
-    story.append(bold("Recommended foods:"))
-    story.append(bullet("White rice, white bread, pasta (carbs are safe)"))
-    story.append(bullet("Lean proteins: chicken breast (no skin), fish, turkey, egg whites"))
-    story.append(bullet("Cooked vegetables WITHOUT skin: carrots, zucchini, green beans"))
-    story.append(bullet("Fruits: bananas, applesauce, canned peaches (no fiber), melon"))
-    story.append(bullet("Dairy: low-fat yogurt (if tolerated), milk alternatives like almond milk"))
+    story.append(body("Keep your usual balanced diet while your bowels feel well. If diarrhea starts, try smaller "
+                      "meals and limit only the foods that clearly make symptoms worse. Ask for an oncology dietitian "
+                      "if you are losing weight, eating very little, or unsure what to eat."))
+    story.append(bold("If diarrhea develops, foods often easier to tolerate:"))
+    story.append(bullet("White rice, white bread, pasta"))
+    story.append(bullet("Lean proteins: chicken breast (no skin), fish, turkey, eggs"))
+    story.append(bullet("Cooked vegetables without skin: carrots, zucchini, green beans"))
+    story.append(bullet("Fruits: bananas, applesauce, canned peaches, melon"))
+    story.append(bullet("Low-fat yogurt or dairy alternatives if tolerated"))
     story.append(spacer(4))
-    story.append(bold("Absolutely avoid:"))
-    story.append(bullet("High-fiber: whole wheat, bran, beans, legumes, nuts, seeds, popcorn"))
-    story.append(bullet("Dairy: whole milk, cheese, cream, ice cream (increases diarrhea)"))
-    story.append(bullet("Fatty/fried: burgers, fries, fried chicken, bacon, sausage"))
-    story.append(bullet("Spicy: anything with hot sauce, curry, chili peppers"))
-    story.append(bullet("Alcohol, coffee, carbonated drinks (irritate bowel and bladder)"))
+    story.append(bold("Common triggers some people limit temporarily during diarrhea:"))
+    story.append(bullet("High-fiber foods: whole wheat, bran, beans, legumes, nuts, seeds, popcorn"))
+    story.append(bullet("High-fat dairy (whole milk, cream, ice cream) if lactose sensitive"))
+    story.append(bullet("Fatty, fried, or very spicy foods"))
+    story.append(bullet("Alcohol, coffee, or carbonated drinks if they worsen bowel or bladder symptoms"))
     story.append(spacer(4))
 
     story.append(sub("Loperamide (Imodium)"))
-    story.append(body("Very effective for diarrhea from RT."))
-    story.append(bullet("<b>Dosing:</b> 2 mg tablet after each loose stool. Maximum 16 mg/day. Available OTC (~$8/box)."))
-    story.append(bullet("<b>When to use:</b> After loose stools occur, not preventive. Works within 30 min."))
-    story.append(bullet("<b>When to STOP:</b> If fever, abdominal pain, or mucus/blood in stool develops\u2014may indicate "
-                        "colitis or infection."))
+    story.append(body("Loperamide can help radiation-related diarrhea when used safely."))
+    story.append(bullet("Call your care team for new diarrhea so they can check the cause. Ask your care team whether "
+                        "loperamide is safe for you and how to take it. Get urgent help for fever, blood in the stool, "
+                        "severe belly pain or swelling, inability to drink, very little urine, or dizziness."))
+    story.append(bullet("<b>When to STOP:</b> Do not take loperamide if you develop fever, severe abdominal pain, or "
+                        "mucus/blood in stool\u2014call your care team first."))
     story.append(spacer(4))
 
     story.append(sub("Probiotics"))
-    story.append(body("Emerging evidence supports Lactobacillus-based probiotics in pelvic RT. A meta-analysis found "
-                      "reduced diarrhea incidence and severity. Commonly recommended: Culturelle, Align, Florastor. "
-                      "Cost: ~$25/month."))
+    story.append(body("Some studies suggest certain Lactobacillus-based probiotics may help reduce pelvic radiation "
+                      "diarrhea, though results vary by product. Ask your oncology team before starting any probiotic, "
+                      "especially if your white blood cell counts are low or you have a port or central line."))
     story.append(spacer(4))
 
     story.append(sub("Hydration"))
-    story.append(body("Diarrhea causes fluid loss. Drink <b>2\u20133 liters/day</b> of water, herbal tea, or electrolyte "
-                      "solutions (Gatorade, Pedialyte). Avoid sports drinks (high sugar)."))
+    story.append(body("Follow the fluid goal from your care team. Your needs may change with diarrhea, vomiting, kidney "
+                      "or heart disease, urinary blockage, or chemotherapy."))
     story.append(spacer(4))
 
-    story.append(sub("Tenesmus & Rectal Bleeding"))
-    story.append(body("Tenesmus (painful feeling of wanting to defecate even though bowel is empty) and mild "
-                      "rectal bleeding (bright red) are expected and usually resolve by 1\u20132 weeks post-RT."))
-    story.append(bullet("<b>Red flag:</b> Heavy continuous bleeding, blood clots, or fever. Call immediately."))
+    story.append(sub("Tenesmus &amp; Rectal Bleeding"))
+    story.append(body("Tenesmus (feeling the urge to have a bowel movement even when the bowel is empty) and rectal "
+                      "bleeding can happen during or after pelvic radiation. <b>Always report any rectal bleeding to "
+                      "your care team</b> so they can check the cause rather than assuming it is from radiation."))
+    story.append(bullet("<b>Urgent warning:</b> Go to the emergency department now for heavy continuous bleeding, "
+                        "large blood clots, or feeling faint; call your care team the same day for any new rectal bleeding."))
 
     # ── SECTION 4: SKIN CARE ─────────────────────────────────
     story.append(section("4. Pelvic Skin Care"))
-    story.append(body("Radiation therapy can cause skin erythema (redness) and breakdown in the pelvic/groin area, "
-                      "especially with concurrent moisture from incontinence."))
+    story.append(body("Radiation therapy can cause skin redness or irritation in the pelvic/groin area, "
+                      "especially if moisture from urinary leakage is present."))
     story.append(spacer(4))
 
     story.append(sub("Daily Skin Care Routine"))
-    story.append(numbered(1, "<b>Gentle wash:</b> Once daily with fragrance-free soap (Cetaphil, CeraVe). "
-                              "Pat dry gently, do NOT rub."))
-    story.append(numbered(2, "<b>Moisturize 2\u20133x daily:</b> Apply moisturizer to pelvic/groin area while skin is "
-                              "still slightly damp. Use Aquaphor, CeraVe, or Eucerin (~$12 each)."))
-    story.append(numbered(3, "<b>Clothing:</b> Loose cotton underwear. Avoid thongs, tight pants, nylon. Change damp "
-                              "pads immediately to prevent moisture-related breakdown."))
-    story.append(numbered(4, "<b>Calmoseptine barrier cream:</b> If skin is weeping or breaking down from incontinence, "
-                              "apply Calmoseptine (~$12) as a moisture barrier before moisturizer. Forms a protective seal."))
+    story.append(numbered(1, "<b>Gentle wash:</b> Once daily with lukewarm water and fragrance-free cleanser "
+                              "(Cetaphil, CeraVe, or Dove Sensitive). Pat dry gently; do NOT rub."))
+    story.append(numbered(2, "<b>Moisturize intact skin:</b> Apply a team-approved moisturizer (such as Aquaphor, "
+                              "CeraVe, or Eucerin) to intact skin while slightly damp."))
+    story.append(numbered(3, "<b>Clothing:</b> Loose cotton underwear. Avoid tight pants or synthetic fabrics. Change "
+                              "damp pads promptly to protect skin from moisture."))
+    story.append(numbered(4, "<b>Barrier cream on intact irritated skin:</b> If intact skin is irritated by moisture "
+                              "from incontinence, ask your team whether a moisture barrier cream (such as Calmoseptine "
+                              "or zinc oxide) is right for you."))
     story.append(spacer(4))
 
     story.append(sub("If Skin Breaks Down"))
-    story.append(body("<b>Tell your nurse immediately.</b> Do not assume it will resolve on its own. We have topical "
-                      "treatments (barrier creams, hydrocolloid pads, etc.) to prevent infection and speed healing."))
+    story.append(body("<b>Tell your nurse immediately</b> if skin becomes open, weeping, blistered, or raw. Do not try "
+                      "to self-treat open skin breakdown before your team checks it. We will choose the right barrier "
+                      "product or wound dressing to protect the area, prevent infection, and speed healing."))
 
     # ── SECTION 5: CONCURRENT CHEMOTHERAPY ───────────────────
     story.append(section("5. Managing Concurrent Chemotherapy"))
-    story.append(body("Your RT is combined with chemotherapy to maximize cancer kill. Cisplatin is most common. "
-                      "Chemo adds its own side effects:"))
+    story.append(body("Radiation may be paired with a medicine that helps it work better. The medicine, schedule, fluid "
+                      "plan, and side effects differ from person to person. Follow the treatment and medication sheet "
+                      "from your care team. Ask your care team about your fluid goal, especially if you have heart or "
+                      "kidney disease. Call promptly for repeated vomiting, very little urine, new ringing or hearing "
+                      "loss, or new numbness or tingling. Some nerve or hearing changes may last after treatment."))
     story.append(spacer(4))
 
     story.append(sub("Cisplatin-Based Chemotherapy"))
-    story.append(body("Standard regimen: 40 mg/m\u00b2 weekly for 5 weeks (total ~200 mg/m\u00b2) concurrent with RT."))
     story.append(bold("Key management points:"))
-    story.append(bullet("<b>Hydration:</b> CRITICAL. Drink 2\u20133 liters of water on chemo days and the day after. "
-                        "Cisplatin is toxic to kidneys; dilute urine protects them."))
     story.append(bullet("<b>Kidney function monitoring:</b> Weekly creatinine, BUN, and electrolytes. If kidney function "
                         "declines, cisplatin may need to be skipped or dose-reduced."))
     story.append(bullet("<b>Hearing loss:</b> Cisplatin is ototoxic. Ask about audiometry baseline. Report any new tinnitus "
                         "or hearing loss."))
-    story.append(bullet("<b>Peripheral neuropathy:</b> Cisplatin causes numbness/tingling in hands/feet. Usually reversible "
-                        "post-RT. Report to team."))
-    story.append(bullet("<b>Nausea prevention:</b> Ondansetron (Zofran) + dexamethasone prescribed before chemo. Take as "
-                        "directed. Eat light meals, avoid smells that trigger nausea."))
     story.append(spacer(4))
 
     story.append(sub("Alternative Regimens"))
@@ -568,8 +563,8 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(sub("For Men: Erectile Dysfunction"))
     story.append(body("ED affects 30\u201360% of men at 2+ years post-RT, depending on dose and age. The good news: "
                       "multiple effective treatments exist."))
-    story.append(bullet("<b>PDE5 inhibitors:</b> Sildenafil (Viagra, 50\u2013100 mg) or tadalafil (Cialis, 10\u201320 mg). "
-                        "Work by enhancing blood flow. Take before activity. Cost: ~$1\u20135/pill via generic."))
+    story.append(bullet("Medicines may help with erections, but they are not safe with some heart and blood-pressure "
+                        "medicines. Ask your care team which option is safe for you and how to take it."))
     story.append(bullet("<b>Vacuum erection devices (penis pump):</b> Mechanical alternative. 70\u201380% success rate. "
                         "Cost: $50\u2013150 (one-time). No ongoing meds needed."))
     story.append(bullet("<b>Pelvic floor PT:</b> Helps ED by strengthening the muscles that trap blood in the penis. "
@@ -585,8 +580,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(sub("For Women: Vaginal Dryness & Stenosis"))
     story.append(body("Pelvic RT causes vaginal dryness (40\u201350%) and, over time, vaginal stenosis (narrowing/shortening). "
                       "<b>These are preventable with early intervention.</b>"))
-    story.append(bullet("<b>Vaginal dilators:</b> Start 2\u20133x/week during RT and continue lifelong. Prevents stenosis. "
-                        "Dilator sets: $50\u2013150. Proven by ASTRO 2023 guideline."))
+    story.append(bullet("Radiation near the vagina may cause dryness, soreness, or narrowing. Do not start a home dilator "
+                        "during treatment unless your radiation team asks you to use one for treatment setup. After the "
+                        "tissue heals, your team may suggest a dilator or another option. Ask your care team when it is "
+                        "safe to start and how to use it. Stop and call for severe pain or bleeding."))
     story.append(bullet("<b>Vaginal moisturizers:</b> For dryness. Hyalo Gyn, Replens (~$20, lasts ~12 weeks). "
                         "Apply 2\u20133x/week."))
     story.append(bullet("<b>Lubricants for sexual activity:</b> Water-based (Astroglide, KY Jelly) or silicone-based "
@@ -609,8 +606,8 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Understanding Fatigue"))
-    story.append(body("Your body is using enormous energy to repair radiation-damaged tissues. Sleep more, rest when "
-                      "needed, and do not feel guilty."))
+    story.append(body("Treatment can make you tired. Rest when you need to, and add light activity when you feel able. "
+                      "Tell your team if tiredness is sudden, severe, or keeps you from basic daily tasks."))
     story.append(spacer(4))
 
     story.append(sub("Exercise During Treatment"))
@@ -623,45 +620,43 @@ def build_guide(output_path: str, cfg: dict | None = None):
                         "ideal."))
     story.append(spacer(4))
 
-    story.append(sub("Sleep, Nutrition & Hydration"))
-    story.append(body("All three are critical:"))
-    story.append(bullet("<b>Sleep:</b> Aim for 8\u20139 hours nightly. Take short naps if needed."))
-    story.append(bullet("<b>Nutrition:</b> Eat protein at every meal (chicken, fish, eggs, beans). Adequate protein helps "
-                        "tissue repair. Consider nutritionist referral."))
-    story.append(bullet("<b>Hydration:</b> 2\u20133 liters water daily (scaled back after 6 PM for nocturia)."))
+    story.append(sub("Sleep, Nutrition &amp; Hydration"))
+    story.append(body("All three support healing:"))
+    story.append(bullet("<b>Sleep:</b> Aim for restful sleep nightly. Take short naps if needed."))
+    story.append(bullet("<b>Nutrition:</b> Include protein at meals (chicken, fish, eggs, or plant proteins as tolerated). "
+                        "Adequate protein helps tissue repair; ask for an oncology dietitian if you need a personal target."))
+    story.append(bullet("<b>Hydration:</b> Follow the fluid goal from your care team (your needs depend on chemotherapy, "
+                        "diarrhea, and heart or kidney health). If nighttime urination bothers you, ask about shifting "
+                        "more fluids earlier in the day."))
 
     # ── SECTION 8: FOLLOW-UP & SURVEILLANCE ──────────────────
-    story.append(section("8. Follow-Up & Long-Term Surveillance"))
+    story.append(section("8. Follow-Up &amp; Long-Term Surveillance"))
     story.append(body("Regular follow-up is critical to detect any recurrence early and monitor for late effects."))
     story.append(spacer(4))
 
     story.append(sub("Cystoscopy Schedule"))
-    story.append(body("<b>Surveillance cystoscopy is mandatory and non-negotiable.</b> Standard schedule: 3 months, "
-                      "6 months, 12 months post-treatment, then annually for at least 5 years (many centers continue "
-                      "indefinitely). This camera examination checks for recurrence and assesses bladder healing. "
-                      "Missing scheduled cystoscopies risks late detection of recurrence."))
-    story.append(bullet("<b>Expected finding at 3 months:</b> Complete response (no visible tumor) in 80\u2013100% of "
-                        "patients. If present, biopsy guides next steps."))
-    story.append(bullet("<b>What to expect:</b> Outpatient procedure, mild dysuria for 24\u201348 hours afterward. Some blood "
-                        "in urine (clears within 24\u201348h) is normal."))
-    story.append(bullet("<b>Salvage cystectomy:</b> Reported rates range from 3\u201315% at 5 years depending on "
-                        "initial tumor characteristics and response. The majority of patients keep their bladders "
-                        "long-term. If needed, salvage surgery remains curative in most cases."))
+    story.append(body("Your follow-up plan may include a camera exam of the bladder (cystoscopy) every 3 months for "
+                      "the first 2 years, every 6 months through year 5, and then once a year through year 10. Your "
+                      "team may also order urine tests and scans. Follow the schedule your care team gives you; timing "
+                      "may change based on your cancer and health."))
+    story.append(bullet("<b>Follow-up at 3 months:</b> Many patients achieve a complete response (no visible tumor). "
+                        "If a tumor is seen, a biopsy guides next steps."))
+    story.append(bullet("<b>What to expect:</b> Outpatient procedure; mild burning or light blood-tinged urine for "
+                        "24\u201348 hours afterward can happen. Call your urologist for heavy bleeding, clots, fever, or trouble urinating."))
+    story.append(bullet("<b>Salvage cystectomy:</b> Most carefully selected patients keep their bladders long-term, "
+                        "though a minority later need bladder-removal surgery if cancer returns. Close follow-up allows "
+                        "early action if needed."))
     story.append(spacer(4))
 
     story.append(sub("Why Follow-Up Matters"))
-    story.append(body("Early detection of recurrence (if it happens) improves outcomes dramatically. In 95%+ of patients, "
-                      "the bladder remains cancer-free. You earned this with your treatment."))
+    story.append(body("Close cystoscopic monitoring and early detection of any recurrence are critical for long-term "
+                      "bladder preservation and survival."))
 
     # ── SECTION 9: IMMUNOTHERAPY (if applicable) ──────────────
-    story.append(section("9. Emerging: Pembrolizumab + Chemoradiation"))
-    story.append(body("Checkpoint immunotherapy (pembrolizumab) combined with chemoradiation is showing promise in "
-                      "<b>phase II clinical trials</b> (not yet standard of care). The ANZUP IMMUNOPRESERVE pilot "
-                      "reported 88% complete response at cystoscopy and 87% locoregional control at 2 years. "
-                      "Larger randomized trials are needed before this becomes routine practice."))
-    story.append(spacer(4))
-    story.append(body("<b>Ask your team:</b> Are you eligible for an immunotherapy trial? This may become standard of care "
-                      "soon."))
+    story.append(section("9. Immunotherapy Research"))
+    story.append(body("Immunotherapy research. Researchers are studying immunotherapy with bladder-preserving radiation "
+                      "or chemoradiation. This approach is not routine care outside a clinical trial. Early studies "
+                      "tested different medicines and cannot show that the approach is better than standard treatment."))
 
     # ── SECTION 10: LATE EFFECTS ────────────────────────────
     story.append(section("10. Late Effects: 6+ Months Post-RT"))
@@ -675,8 +670,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Chronic Hematuria (5\u201310%)"))
-    story.append(body("Persistent low-level blood in urine post-RT. Harmless in most cases. Severe bleeding is rare "
-                      "and can be treated with hyperbaric oxygen therapy (60\u201380% response rate)."))
+    story.append(body("Blood in the urine can happen during or after treatment, but it should still be reported. Call "
+                      "your care team the same day for new or increasing blood. Go to the emergency department now "
+                      "if you cannot urinate, pass large clots, have heavy bleeding, feel faint, or have trouble "
+                      "breathing. Blood after treatment must be checked for causes such as infection, a stone, "
+                      "treatment injury, or cancer."))
     story.append(spacer(4))
 
     story.append(sub("Radiation Cystitis"))
@@ -689,33 +687,61 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "on imaging. Treat only if causing obstruction."))
     story.append(spacer(4))
 
-    story.append(sub("Lifelong Pelvic Floor & Bladder Training"))
-    story.append(body("Continue Kegel exercises and bladder training indefinitely. This is THE key to long-term continence. "
-                      "One study: patients who maintained pelvic floor exercises had 95% continence at 5 years vs. 70% in "
-                      "those who stopped."))
+    story.append(sub("Long-Term Pelvic Floor &amp; Bladder Support"))
+    story.append(body("Pelvic floor therapy may help some people with ongoing leakage, urgency, pelvic pain, or sexual "
+                      "concerns after treatment. A therapist can tell whether strengthening, relaxation, or another "
+                      "approach fits your symptoms. Kegels are not right for every bladder problem."))
 
     # ── RED FLAGS ────────────────────────────────────────────
     story.append(PageBreak())
     story.append(section("When to Call Your Care Team"))
-    story.append(bold("Contact us immediately if you experience:"))
+    story.append(body("<b>Call 911 immediately</b> for chest pain, severe trouble breathing, fainting, or new confusion."))
+    story.append(body("<b>Go to the emergency department now</b> if you cannot urinate, have heavy blood in your urine "
+                      "with large clots, have severe belly or pelvic pain, or have a <b>fever of 100.4\u00b0F (38.0\u00b0C) or "
+                      "higher</b> while on chemotherapy with known or possible low white blood cell counts (neutropenia), "
+                      "shaking chills, or feeling very ill (tell the ER you are on chemotherapy)."))
+    story.append(body("<b>Call our clinic the same day</b> for the other warning signs below (including a fever of "
+                      "100.4\u00b0F (38.0\u00b0C) or higher if you are not on chemotherapy and feel otherwise stable)."))
     story.append(spacer(4))
 
     red_flags = [
-        ["Fever over 100.4°F",                 "May indicate urinary tract or systemic infection"],
-        ["Heavy blood in urine with clots",    "Needs immediate evaluation; may require imaging/cystoscopy"],
-        ["Unable to urinate",                  "Urinary retention emergency; may need catheter"],
-        ["Severe abdominal/pelvic pain",       "Multiple possible causes; needs urgent assessment"],
-        ["Uncontrolled diarrhea (>6x/day)",    "Risk of dehydration; needs medication adjustment"],
-        ["Signs of kidney problems",           "Decreased urine output, leg swelling, shortness of breath\u2014chemo toxicity risk"],
-        ["New/worsening incontinence",         "Treatment option available (medication, PT, scheduling)"],
-        ["Persistent hematuria post-RT",       "Needs follow-up imaging and possibly hyperbaric oxygen"],
+        ["Chest pain, severe trouble breathing, fainting, or new confusion",
+         "Possible life-threatening heart, lung, or medical emergency",
+         "Call 911"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher",
+         "May indicate urinary tract or systemic infection; neutropenia risk on chemo",
+         "Go to ER now if on chemo w/ possible neutropenia or shaking chills; otherwise call clinic same day"],
+        ["Unable to urinate",
+         "Urinary retention emergency; may need a catheter right away",
+         "Go to ER now"],
+        ["Heavy blood in urine with large clots",
+         "Risk of clot blockage or heavy blood loss; needs urgent evaluation",
+         "Go to ER now"],
+        ["Severe abdominal or pelvic pain",
+         "Multiple possible urgent causes; needs prompt evaluation",
+         "Go to ER now"],
+        ["Uncontrolled diarrhea (more than 6x/day) or trouble drinking",
+         "Risk of dehydration; needs fluid or medication adjustment",
+         "Call clinic same day"],
+        ["Signs of kidney problems (much less urine, leg swelling, shortness of breath)",
+         "Possible chemo effect or urinary blockage",
+         "Call clinic same day (Call 911 if severe trouble breathing)"],
+        ["New or increasing mild blood in urine (without clots) or any rectal bleeding",
+         "Needs evaluation for infection, radiation irritation, or other cause",
+         "Call clinic same day"],
+        ["New or worsening incontinence or persistent hematuria post-RT",
+         "Evaluation and treatment options available",
+         "Call clinic same day"],
     ]
     rf_table = Table(
         [[Paragraph("Warning Sign", ST["red_flag_header"]),
-          Paragraph("What It Means", ST["red_flag_header"])]] +
-        [[Paragraph(s, ST["table_cell_bold"]), Paragraph(w, ST["table_cell"])]
-         for s, w in red_flags],
-        colWidths=[2.2*inch, 4.5*inch],
+          Paragraph("What It Means", ST["red_flag_header"]),
+          Paragraph("Action", ST["red_flag_header"])]] +
+        [[Paragraph(s, ST["table_cell_bold"]),
+          Paragraph(w, ST["table_cell"]),
+          Paragraph(a, ST["table_cell_bold"])]
+         for s, w, a in red_flags],
+        colWidths=[1.95*inch, 2.95*inch, 1.8*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -741,7 +767,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     products = [
         ["Urinary",      "Phenazopyridine (Azo, standard)",     "~$8"],
         ["Urinary",      "Incontinence pads (Depend/Tena, 30-ct)", "~$15"],
-        ["Urinary",      "Cranberry supplement (Natrol/Nature\u2019s Bounty, 500mg)", "~$15"],
+        ["Urinary",      "Cranberry supplement (Natrol/Nature\u2019s Bounty)", "~$15"],
         ["Urinary",      "Oxybutynin (generic, 30-ct)",         "Rx"],
         ["Urinary",      "Tamsulosin (generic, 30-ct)",         "Rx"],
         ["Bowel",        "Loperamide (Imodium, generic)",       "~$8"],
@@ -781,35 +807,53 @@ def build_guide(output_path: str, cfg: dict | None = None):
     ]))
     story.append(prod_table)
     story.append(spacer(6))
-    story.append(callout("Prescription medications (oxybutynin, tamsulosin, sildenafil, topical estrogen) "
-                         "will be sent to your pharmacy by your care team."))
+    story.append(callout("If your care team prescribes any medications (such as bladder, bowel, or sexual health "
+                         "medicines), they will send them to your pharmacy and review how and when to take them."))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _hdr = " \u2014 ".join(p for p in [esc(cfg["institution"]), esc(cfg["specialty"])] if p)
+    if _hdr:
+        story.append(sub(_hdr))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
-    story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
-    story.append(spacer(10))
-    story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
+    story.append(sub("Phone &amp; Emergency"))
+    _phone_line = (f"Radiation oncology phone: <b>{esc(cfg['phone'])}</b>."
+                   if cfg.get("phone") else
+                   "Your care team phone: ___________________________.")
+    story.append(body(f"Call the cancer team the same day for a fever of 100.4\u00b0F (38.0\u00b0C) or higher (if not on "
+                      "chemo with neutropenia risk), new or increasing blood in the urine or stool, repeated "
+                      "vomiting, diarrhea that continues, very little urine, severe dizziness, new "
+                      f"hearing changes, or new numbness. {_phone_line}"))
+    story.append(body("<b>Call 911 immediately</b> for chest pain, severe trouble breathing, fainting, or new confusion. "
+                      "<b>Go to the emergency department now</b> if you cannot urinate, have heavy bleeding "
+                      "or large clots, have severe belly or pelvic pain, or have a fever of 100.4\u00b0F (38.0\u00b0C) or "
+                      "higher while on chemotherapy with possible neutropenia or shaking chills."))
 
     story.append(spacer(30))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    _loc = " \u2014 ".join(p for p in [esc(cfg["institution"]), esc(cfg["locations"])] if p)
+    _close_lines = [p for p in [
+        f"<b>{esc(cfg['doctor_name'])}</b>" if cfg.get("doctor_name") else "",
+        esc(cfg["specialty"]) if cfg.get("specialty") else "",
+        _loc,
+        f"Document Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}",
+    ] if p]
+    story.append(Paragraph("<br/>".join(_close_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("bladder")))
 
     # ── BUILD ────────────────────────────────────────────────
     doc = SimpleDocTemplate(

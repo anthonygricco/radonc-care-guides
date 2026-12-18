@@ -8,17 +8,23 @@ from __future__ import annotations
 
 import sys
 import os
-from datetime import datetime
+from xml.sax.saxutils import escape as xml_escape
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
-from reportlab.lib.colors import HexColor, white, black
+from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
+    PageBreak, HRFlowable
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
+
+
+def esc(val) -> str:
+    return xml_escape(str(val or ""))
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -44,11 +50,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -247,42 +253,46 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph("Supportive Care Guide", ST["cover_sub"]))
     story.append(spacer(30))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" \u2014 {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    _cover_inst = esc(cfg.get("institution", ""))
+    _cover_locs = esc(cfg.get("locations", ""))
+    if _cover_inst or _cover_locs:
+        _inst_line = f"{_cover_inst} \u2014 {_cover_locs}" if (_cover_inst and _cover_locs) else (_cover_inst or _cover_locs)
+        story.append(Paragraph(_inst_line, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based protocols from ESTRO, NCCN, MSK, "
-                            "PACIFIC trial (durvalumab), and clinical practice guidelines",
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
+    story.append(Paragraph("Patient guidance informed by NCCN and published radiation oncology guidelines",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── WELCOME ─────────────────────────────────────────────
-    story.append(section("Welcome to Week 1"))
-    opening = ("You are about to start a challenging but survivable journey. "
-               "Lung radiotherapy is typically <b>6\u20137 weeks (30\u201333 fractions)</b> for definitive treatment, "
-               "or 5 weeks for adjuvant therapy. Many patients also receive <b>concurrent chemotherapy</b> "
-               "(cisplatin/etoposide or carboplatin/paclitaxel) and/or consolidation immunotherapy (durvalumab). "
-               "The side effects are <b>cumulative</b> \u2014 they start slowly and build over weeks, "
-               "often peaking <i>after</i> treatment ends before improving.")
+    story.append(section("Welcome"))
+    opening = ("Lung radiation plans are not all the same. Some people have a few focused treatments. "
+               "Others have several weeks of radiation, sometimes with chemotherapy. Some receive cancer "
+               "medicine after radiation. Side effects depend on the area treated, the radiation plan, other "
+               "treatments, and your health. Your care team will tell you which parts of this guide apply to you.")
     story.append(body(opening))
-    story.append(body("This guide contains evidence-based protocols to protect your lungs, manage side effects, "
+    story.append(body("This guide contains guidance informed by oncology guidelines to protect your lungs, manage side effects, "
                       "and keep you as healthy as possible during and after treatment. "
                       "<b>Read it. Follow it. Ask questions.</b>"))
     story.append(spacer(6))
 
     # Timeline table
-    story.append(sub("The Treatment Timeline"))
+    story.append(sub("The Treatment Timeline (Typical Multi-Week Course)"))
     timeline_data = [
-        ["The Setup",    "1\u20132",       "Minimal symptoms. Start preventive routines NOW. Breathing may feel slightly restricted."],
+        ["The Setup",    "1\u20132",       "Many people have few symptoms at first. Start skin and nutrition routines early. "
+                                          "Do not assume new shortness of breath is normal \u2014 see Sections 5 and 11."],
         ["The Ramp Up",  "3\u20134",       "Cough begins. Swallowing may feel tender. Fatigue increases."],
-        ["The Peak",     "5\u20137",       "Esophagitis is strongest. Cough worsens. Fatigue is profound."],
-        ["The Recovery", "2\u20134 post-RT", "Side effects often WORST here, then slowly improve over weeks\u2013months."],
+        ["The Peak",     "4\u20136",       "Esophagitis (if in the field) is strongest. Cough worsens. Fatigue is profound."],
+        ["The Recovery", "1\u20134 weeks\npost-RT", "Acute symptoms (swallowing soreness, fatigue) may peak for 1\u20132 weeks after finishing, then improve over 2\u20134 weeks; cough and energy recover more gradually over weeks\u2013months."],
     ]
     story.append(table_simple(
         ["Phase", "Weeks", "What to Expect"],
@@ -296,20 +306,26 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     rules = [
         ("1. Stop Smoking NOW \u2014 Immediately",
-         "Smoking during lung RT dramatically reduces your cure rate by 30\u201350% and worsens every side effect. "
-         "If you are still smoking: <b>tell us today.</b> We have cessation resources (nicotine replacement, "
-         "Chantix, Wellbutrin, counseling). It is never too late to quit. Every cigarette NOT smoked helps."),
+         "Smoking can make treatment harder and is linked with worse cancer outcomes. Quitting helps even after "
+         "a cancer diagnosis. Tobacco dependence is a medical condition, not a failure of willpower. Tell us what "
+         "you use, including cigarettes, vaping, cigars, or smokeless tobacco. We can offer counseling and medicines "
+         "without judgment. Ask your care team which options are safe for you."),
         ("2. Watch for Pneumonitis \u2014 The Big One",
-         "Pneumonitis (lung inflammation) occurs in 15\u201320% with chemoRT alone, and 22\u201346% with added immunotherapy. "
-         "Report <b>immediately</b> if you develop new/worsening shortness of breath, new cough, low-grade fever, "
-         "or fatigue out of proportion. Early detection is critical."),
+         "About 1 in 3 people develop some lung inflammation; most cases are treatable. Call 911 for chest pain or "
+         "severe trouble breathing; go to the ER now for fever of 100.4\u00b0F (38.0\u00b0C) or higher if you are on "
+         "chemotherapy with known or possible low white blood cell counts (neutropenia), shaking chills, or feeling "
+         "very ill; otherwise call your oncology team the same day for a new or worsening cough, shortness of breath, "
+         "or fever."),
         ("3. Stay Ahead of Esophagitis",
-         "Radiation passes through your esophagus on the way to your lungs. Swallowing pain is expected. "
-         "Start a soft diet early, take pain meds before meals, and use topical anesthetics. "
-         "Unlike head & neck RT, permanent swallowing damage is uncommon."),
+         "Radiation is aimed at the cancer. If the food pipe, called the esophagus, is close to the treatment area, "
+         "it may become irritated. Not everyone develops pain with swallowing. Tell your care team early if swallowing "
+         "hurts, food feels stuck, you cough while eating, or you are drinking less. Ask your care team what foods and "
+         "medicines are safe for you."),
         ("4. Keep Moving \u2014 Even 10 Minutes Helps",
-         "Walking daily (even 10 minutes) preserves lung function, reduces fatigue, and improves outcomes. "
-         "Pacing is key: alternate activity with rest. Do not push through exhaustion."),
+         "Regular light activity can improve fitness, strength, fatigue, and daily function. Start with a small amount "
+         "of walking or another activity that feels safe, and build up with guidance from your care team. Stop and call "
+         "for chest pain, dizziness, or unusual shortness of breath. Pursed-lip breathing may slow breathing and ease "
+         "the feeling of breathlessness, but it does not replace medical care."),
     ]
     for title, txt in rules:
         story.append(Paragraph(title, ST["golden_rule"]))
@@ -317,16 +333,15 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 1: SKIN CARE ────────────────────────────────
     story.append(section("Section 1 \u2014 Skin Care"))
-    story.append(body("Chest and back skin will turn pink to red during treatment. "
-                      "This is temporary but requires careful daily care."))
+    story.append(body("Skin in the treatment area may become dry, itchy, pink or red, darker, or tender. Some people "
+                      "have little or no visible change. Wash gently with lukewarm water and mild, fragrance-free soap. "
+                      "Avoid rubbing the area. Ask your radiation team about shaving, moisturizer, dressings, creams, "
+                      "and sun protection for your skin."))
 
     story.append(sub("Daily Skin Maintenance"))
-    story.append(bullet("<b>Wash:</b> Lukewarm water with mild, fragrance-free soap (Dove Sensitive, Cetaphil). "
-                        "Use hands only \u2014 no washcloths. Pat dry."))
     story.append(bullet("<b>Moisturize:</b> Apply liberally 2\u20133 times daily. Recommended: Aquaphor, Eucerin, "
                         "CeraVe, or Calendula cream."))
     story.append(bullet("<b>Clothing:</b> Soft, loose cotton shirts. Avoid tight bras or clothing that rubs."))
-    story.append(bullet("<b>Shaving:</b> Use an electric razor only. Avoid manual razors."))
     story.append(bullet("<b>Avoid:</b> Hot water, perfume, tape, and vigorous scrubbing."))
 
     story.append(sub("When Skin Breaks Down"))
@@ -334,17 +349,13 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "<b>Tell your nurse immediately.</b> We may prescribe silver sulfadiazine cream, "
                       "hydrogel dressings, or silicone patches."))
 
-    story.append(sub("Long-Term Sun Protection"))
-    story.append(body("Your treated chest/back skin will remain <b>permanently sun-sensitive</b>. "
-                      "Use SPF 45+ sunscreen on the treated area for life, or cover with clothing."))
-
     # ── SECTION 2: ESOPHAGITIS ──────────────────────────────
     story.append(section("Section 2 \u2014 Esophagitis (Swallowing Pain)"))
-    story.append(callout("<b>Key fact:</b> Esophagitis is the most common ACUTE side effect of chest RT. "
-                          "It typically starts weeks 2\u20133, peaks weeks 4\u20136, and resolves 2\u20134 weeks post-RT. "
+    story.append(callout("<b>Key fact:</b> If your esophagus is in the treatment area, esophagitis is a common ACUTE side effect of chest RT. "
+                          "It typically starts weeks 2\u20133, peaks weeks 4\u20136, and improves over 2\u20134 weeks post-RT. "
                           "It is TEMPORARY."))
 
-    story.append(sub("Timeline & Symptoms"))
+    story.append(sub("Timeline &amp; Symptoms"))
     story.append(bullet("<b>Weeks 2\u20133:</b> Mild throat/chest discomfort with swallowing."))
     story.append(bullet("<b>Weeks 4\u20136:</b> Sharp pain, burning sensation, difficulty swallowing solids."))
     story.append(bullet("<b>Post-RT:</b> Gradual improvement over 2\u20134 weeks."))
@@ -352,7 +363,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Dietary Modifications"))
     story.append(numbered(1, "<b>Soft, moist, bland foods:</b> Mashed potatoes, scrambled eggs, yogurt, smoothies, "
-                             "scrambled beans, mac & cheese, oatmeal, cream soups, soft pasta."))
+                             "refried beans, mac &amp; cheese, oatmeal, cream soups, soft pasta."))
     story.append(numbered(2, "<b>Avoid irritants:</b> Dry/crunchy (chips, toast), spicy, acidic (tomato, citrus, vinegar), "
                              "very hot, and alcohol."))
     story.append(numbered(3, "<b>Cold foods feel better:</b> Smoothies, ice cream, yogurt, milkshakes often soothe better than hot food."))
@@ -360,14 +371,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Pain Management"))
-    story.append(bold("The Pain Ladder:"))
-    story.append(bullet("<b>Step 1 (Mild):</b> Tylenol 500\u20131000 mg before meals."))
-    story.append(bullet("<b>Step 2 (Moderate):</b> Viscous lidocaine 2% swish (5\u201310 mL) 15 min before meals, "
-                        "plus Mylanta (50:50 mix: \u201cPoor Man\u2019s Magic Mouthwash\u201d). Gabapentin 300\u2013900 mg at bedtime for burning pain."))
-    story.append(bullet("<b>Step 3 (Severe):</b> Prescription opioid pain meds (liquid available). Call us if uncontrolled."))
-    story.append(spacer(4))
-    story.append(callout("<b>KEY PRINCIPLE:</b> Take pain meds on a SCHEDULE 15\u201330 minutes before meals, "
-                          "not just when pain spikes. Chasing pain is always harder than preventing it."))
+    story.append(body("Ask your care team which pain medicine is safe for you and follow the written plan they give you. "
+                      "Numbing medicine can make swallowing less safe. Use it only if your care team prescribes it, and "
+                      "ask your care team when it is safe to eat. Do not make or change a lidocaine mixture on your own. "
+                      "Call the same day if pain keeps you from drinking or taking medicines."))
 
     story.append(sub("Acid Reflux Management"))
     story.append(bullet("Sit upright for 30 minutes after eating."))
@@ -375,46 +382,40 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Avoid trigger foods (spicy, fatty, acidic)."))
     story.append(bullet("Proton pump inhibitor (omeprazole) if prescribed."))
 
-    story.append(sub('The \u201cPoor Man\u2019s Magic Mouthwash\u201d'))
-    story.append(body("If you cannot get a compounded Magic Mouthwash prescription, this simple two-ingredient version works well:"))
-    story.append(bold("Recipe (equal parts):"))
-    story.append(bullet("<b>Viscous Lidocaine 2%</b> (prescription) \u2014 numbs the throat"))
-    story.append(bullet("<b>Mylanta or Maalox</b> (over-the-counter) \u2014 coats and soothes"))
-    story.append(spacer(2))
-    story.append(body("<b>How to use:</b> Mix equal amounts (e.g., 5 mL each). Swish gently for 1\u20132 minutes, "
-                      "coating all sore areas. Spit (do not swallow unless directed). Use 15\u201330 minutes before meals, "
-                      "up to 4\u20136 times daily."))
-
     # ── SECTION 3: COUGH MANAGEMENT ─────────────────────────
     story.append(section("Section 3 \u2014 Cough Management"))
-    story.append(body("Radiation irritates lung tissue and airways. A dry cough is common and expected, usually starting weeks 2\u20133."))
+    story.append(body("Tell the oncology team about a new or changing cough before treating it on your own. Infection, "
+                      "reflux, choking, a blood clot, cancer, or lung inflammation can cause a cough. Ask your care team "
+                      "or pharmacist which cough medicine is safe with your other medicines. Cough medicine should never "
+                      "delay a call for fever, blood in mucus, chest pain, or shortness of breath."))
 
-    story.append(sub("Cough Relief Strategies"))
-    story.append(numbered(1, "<b>Humidifier:</b> Cool-mist humidifier at night helps tremendously. Invest in a good one."))
-    story.append(numbered(2, "<b>Honey:</b> 1 teaspoon of raw honey in warm water or herbal tea (avoid if diabetic without provider OK)."))
-    story.append(numbered(3, "<b>OTC medications:</b> Dextromethorphan (Robitussin DM, Delsym) for cough suppression."))
-    story.append(numbered(4, "<b>Prescription options:</b> Benzonatate (Tessalon Perles) numbs the cough reflex. "
-                             "For severe cases, codeine-based cough syrup."))
-    story.append(numbered(5, "<b>Sleep position:</b> Elevate head of bed with 1\u20132 pillows to reduce coughing at night."))
-    story.append(numbered(6, "<b>Avoid triggers:</b> Smoke, dust, strong fumes, dry air."))
-    story.append(spacer(4))
-
-    story.append(callout("<b>ALERT:</b> NEW or WORSENING cough weeks to months AFTER treatment ends = possible PNEUMONITIS. "
-                          "Call us immediately. Do NOT wait."))
+    story.append(callout("<b>ALERT:</b> A new or worsening cough \u2014 especially weeks to months after treatment ends, "
+                          "though timing varies \u2014 can be a sign of pneumonitis or other lung problems. "
+                          "Call your oncology team the same day (or call 911 for severe trouble breathing, "
+                          "chest pain, or heavy coughing up blood)."))
 
     # ── SECTION 4: PNEUMONITIS ──────────────────────────────
     story.append(section("Section 4 \u2014 Pneumonitis: The Big One to Watch For"))
-    story.append(body("Pneumonitis (lung inflammation) is the most important side effect to monitor. "
-                      "Rates vary by treatment: <b>chemoRT alone: 15\u201320%</b>; <b>chemoRT + durvalumab: 22\u201346% in real-world data</b> (higher than clinical trial rates of ~34%). About 24% of patients on durvalumab discontinue due to pneumonitis."))
+    story.append(body("Pneumonitis is lung inflammation that can happen after chest radiation or with some cancer medicines. "
+                      "Your risk depends on the radiation plan, your lung health, and other treatments. Ask your doctor about "
+                      "your own risk. Call 911 for chest pain or severe trouble breathing; go to the ER now for a fever of "
+                      "100.4\u00b0F (38.0\u00b0C) or higher if you are on chemotherapy with known or possible low white blood cell "
+                      "counts (neutropenia), shaking chills, or feeling very ill; otherwise report a new or worsening cough, "
+                      "shortness of breath, or fever to your oncology team the same day."))
+    story.append(body("About 1 in 3 people develop some lung inflammation; most cases are treatable."))
 
-    story.append(sub("What It Is & When It Happens"))
-    story.append(body("Pneumonitis develops <b>1\u20136 months AFTER treatment ends</b> (not during treatment). "
-                      "It is inflammation and scarring of lung tissue triggered by radiation damage and immune response."))
+    story.append(sub("What It Is &amp; When It Happens"))
+    story.append(body("Lung inflammation most often starts weeks to months after chest radiation, but new breathing symptoms "
+                      "at any time need prompt review. Infection, a blood clot, COPD, a heart problem, cancer, and treatment "
+                      "effects can look alike. CT findings may give clues, but radiation and immune-related patterns can "
+                      "overlap. "
+                      "Your team may check your oxygen level, order scans, and test for other causes before choosing treatment. "
+                      "Do not start leftover steroids on your own; ask your care team."))
 
-    story.append(sub("Symptoms (Report Immediately If You Experience These)"))
+    story.append(sub("Symptoms (Call Your Oncology Team the Same Day \u2014 Call 911 if Severe)"))
     story.append(bullet("<b>New or worsening shortness of breath</b> \u2014 most common sign"))
-    story.append(bullet("<b>New dry cough</b> (different from radiation-induced cough)"))
-    story.append(bullet("<b>Low-grade fever</b> (100\u2013101\u00b0F)"))
+    story.append(bullet("<b>New or worsening dry cough</b>"))
+    story.append(bullet("<b>Fever</b> (see Section 11 right away if you are on chemotherapy)"))
     story.append(bullet("<b>Fatigue out of proportion</b> to activity"))
     story.append(bullet("<b>Chest discomfort or pain</b>"))
     story.append(spacer(4))
@@ -427,36 +428,23 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Older age (>70 years)"))
     story.append(spacer(4))
 
-    story.append(callout("<b>IF YOU DEVELOP SYMPTOMS: CALL US IMMEDIATELY.</b> "
-                          "We will order a CT scan and likely start you on steroids (prednisone taper). "
-                          "Early treatment dramatically improves outcomes."))
-
-    story.append(sub("Radiation vs. Immune Pneumonitis"))
-    story.append(body("If you are receiving durvalumab, your team distinguishes two types of pneumonitis:"))
-    story.append(bullet("<b>Radiation pneumonitis:</b> Inflammation confined to the area that received radiation. "
-                        "Visible on CT scan within the radiation field."))
-    story.append(bullet("<b>Immune-checkpoint pneumonitis:</b> Inflammation in BOTH lungs, often outside "
-                        "the radiation field. A distinct pattern on CT scan."))
-    story.append(body("The distinction matters because management differs. A multidisciplinary CT review "
-                      "(radiation oncologist + pulmonologist) helps determine the subtype and best treatment approach."))
-    story.append(spacer(4))
-
     story.append(sub("Why Follow-Up Appointments Matter"))
-    story.append(body("We are watching for pneumonitis <b>even when you feel fine.</b> "
-                      "This is why we see you at weeks 2, 4, 6, 8 during treatment and then regularly post-RT. "
-                      "<b>Do not skip these appointments.</b>"))
+    story.append(body("Keep your follow-up visits even if you feel well. Your schedule depends on the type of radiation, "
+                      "other cancer treatment, symptoms, and health history. CT scans are the main follow-up imaging test "
+                      "after treatment meant to cure lung cancer. Lung function or heart tests may be useful for some people, "
+                      "but they are not needed on the same schedule for everyone. Call between visits for new symptoms."))
 
     # ── SECTION 5: SHORTNESS OF BREATH ──────────────────────
-    story.append(section("Section 5 \u2014 Shortness of Breath & Breathing"))
-    story.append(body("Shortness of breath during lung RT is expected (from radiation effect on lungs, fatigue, "
-                      "chemotherapy toxicity, and overall deconditioning)."))
+    story.append(section("Section 5 \u2014 Shortness of Breath &amp; Breathing"))
+    story.append(body("Many people have few symptoms at first. Do not assume that new or worsening shortness of breath "
+                      "is a normal side effect. Call the oncology team the same day. Call 911 for severe trouble breathing, "
+                      "blue or gray lips, fainting, new confusion, or trouble speaking in full sentences."))
 
     story.append(sub("Breathing Exercises"))
-    story.append(numbered(1, "<b>Pursed-Lip Breathing:</b> Inhale slowly through your nose for 2 seconds. "
-                             "Exhale slowly through pursed lips (like blowing a gentle whistle) for 4 seconds. "
-                             "Repeat 5\u201310 times. Slows breathing, improves oxygen uptake."))
-    story.append(numbered(2, "<b>Diaphragmatic Breathing:</b> Place hand on belly. Breathe deeply so your belly expands "
-                             "(not chest). Hold 2\u20133 seconds. Exhale slowly. Repeat 10 times, 2\u20133 times daily."))
+    story.append(body("Regular light activity can improve fitness, strength, fatigue, and daily function. Start with a "
+                      "small amount of walking or another activity that feels safe, and build up with guidance from your "
+                      "care team. Stop and call for chest pain, dizziness, or unusual shortness of breath. Pursed-lip breathing "
+                      "may slow breathing and ease the feeling of breathlessness, but it does not replace medical care."))
     story.append(spacer(4))
 
     story.append(sub("Energy Conservation"))
@@ -465,21 +453,17 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Ask for help:</b> No shame in help with stairs, heavy lifting, errands."))
     story.append(bullet("<b>Plan ahead:</b> Grocery shop on good days. Keep grab-and-go snacks ready."))
 
-    story.append(sub("When to Call"))
-    story.append(bullet("Sudden, severe shortness of breath"))
-    story.append(bullet("Chest pain with breathing"))
-    story.append(bullet("Coughing up blood"))
-    story.append(bullet("Cannot speak in full sentences"))
-    story.append(bullet("Confusion or dizziness"))
-
     # ── SECTION 6: FATIGUE ──────────────────────────────────
-    story.append(section("Section 6 \u2014 Fatigue & Exercise"))
+    story.append(section("Section 6 \u2014 Fatigue &amp; Exercise"))
     story.append(body("Fatigue from lung RT can be profound. Radiation, chemotherapy, and breathing difficulty all "
                       "contribute. Fatigue is <b>NOT laziness</b> \u2014 it is a real physiologic effect."))
 
     story.append(sub("What Helps (Evidence-Based)"))
-    story.append(numbered(1, "<b>Walking is the best medicine.</b> Even 10 minutes daily helps preserve lung function "
-                             "and reduces fatigue. Start slowly, build as tolerated."))
+    story.append(numbered(1, "Regular light activity can improve fitness, strength, fatigue, and daily function. Start with "
+                             "a small amount of walking or another activity that feels safe, and build up with guidance from "
+                             "your care team. Stop and call for chest pain, dizziness, or unusual shortness of breath. "
+                             "Pursed-lip breathing may slow breathing and ease the feeling of breathlessness, but it does "
+                             "not replace medical care."))
     story.append(numbered(2, "<b>Pacing:</b> Alternate activity/rest. Plan your day. Do light tasks on bad days."))
     story.append(numbered(3, "<b>Sleep:</b> Aim for 8+ hours nightly. Elevate head if you are coughing at night."))
     story.append(numbered(4, "<b>Nutrition:</b> High protein, regular meals. Dehydration worsens fatigue."))
@@ -491,19 +475,15 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "Specialized PT/OT can teach breathing techniques, chest wall stretches, and safe exercise progressions."))
 
     # ── SECTION 7: NUTRITION ────────────────────────────────
-    story.append(section("Section 7 \u2014 Nutrition & Weight"))
+    story.append(section("Section 7 \u2014 Nutrition &amp; Weight"))
     story.append(body("Good nutrition fuels healing and helps you tolerate treatment. "
                       "Weight loss is common; preventing it is critical."))
 
     story.append(sub("The Rules"))
-    story.append(numbered(1, "<b>Track weight weekly:</b> Same day, same time, same clothing. "
-                             "Report any loss of 5+ pounds in a week to your care team."))
-    story.append(numbered(2, "<b>Protein targets:</b> 1.0\u20131.2 g/kg body weight daily. "
-                             "(For a 150-lb person: ~68\u201382 g daily.)"))
-    story.append(numbered(3, "<b>If esophagitis makes eating hard:</b> <b>Boost VHC</b> (530 cal, 22g protein/8 oz) "
-                             "or <b>Ensure Max Protein</b> (30g protein, 150 cal/8 oz)."))
-    story.append(numbered(4, "<b>Hydration:</b> 8\u201312 cups daily minimum. "
-                             "If on cisplatin chemotherapy: 3 liters (100 oz) daily on chemo days."))
+    story.append(body("Your fluid and protein goals depend on your body size, kidneys, heart, medicines, and cancer treatment. "
+                      "Follow the goals from your care team; ask your care team before changing them. Tell the team early if "
+                      "swallowing hurts, you are eating or drinking less, you feel dizzy, you urinate much less, or your weight "
+                      "is falling. Ask for a dietitian if eating becomes difficult."))
     story.append(spacer(4))
 
     story.append(callout("<b>Pro tip:</b> Before treatment starts, spend a weekend batch-cooking and freezing "
@@ -512,40 +492,31 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 8: SMOKING CESSATION ────────────────────────
     story.append(section("Section 8 \u2014 Smoking Cessation (CRITICAL)"))
-    story.append(body("Smoking during lung RT is <b>the single worst thing</b> you can do."))
-
-    story.append(sub("Why Smoking During RT Is Catastrophic"))
-    story.append(bullet("<b>Reduces cure rates by 30\u201350%</b> \u2014 dramatic impact"))
-    story.append(bullet("<b>Worsens esophagitis, cough, pneumonitis</b> \u2014 more complications"))
-    story.append(bullet("<b>Increases risk of second cancers</b>"))
-    story.append(bullet("<b>Impairs wound/tissue healing</b>"))
-    story.append(bullet("<b>Worsens fatigue and shortness of breath</b>"))
-    story.append(spacer(4))
-
-    story.append(sub("Cessation Resources (We Can Help!)"))
-    story.append(bullet("<b>Nicotine replacement:</b> Patches, gum, lozenges, nasal spray"))
-    story.append(bullet("<b>Chantix (varenicline):</b> Prescription medication that reduces cravings"))
-    story.append(bullet("<b>Wellbutrin (bupropion):</b> Antidepressant that reduces cravings"))
-    story.append(bullet("<b>Counseling:</b> Behavioral support from our social worker"))
-    story.append(bullet("<b>Text programs:</b> Free text-based quit smoking support"))
-    story.append(spacer(4))
-
-    story.append(callout("<b>KEY MESSAGE: It is NEVER too late to quit.</b> "
-                          "Even if you cannot quit completely, every cigarette NOT smoked helps. "
-                          "Quitting even during treatment improves outcomes. "
-                          "Tell us today if you need help. We have resources."))
+    story.append(body("Smoking can make treatment harder and is linked with worse cancer outcomes. Quitting helps even "
+                      "after a cancer diagnosis. Tobacco dependence is a medical condition, not a failure of willpower. "
+                      "Tell us what you use, including cigarettes, vaping, cigars, or smokeless tobacco. We can offer "
+                      "counseling and medicines without judgment. Ask your care team which options are safe for you."))
 
     # ── SECTION 9: IMMUNOTHERAPY ────────────────────────────
-    story.append(section("Section 9 \u2014 If You Are Receiving Durvalumab (Immunotherapy)"))
-    story.append(body("Durvalumab consolidation immunotherapy after concurrent chemoradiotherapy is now standard "
-                      "for stage III lung cancer. It improves survival but carries distinct risks."))
+    story.append(section("Section 9 \u2014 Medicine After Chemoradiation (Durvalumab, Osimertinib)"))
+    story.append(body("Medicine after chemoradiation depends on the type of lung cancer, tumor test results, response to "
+                      "treatment, and your health. Durvalumab may be offered to some people with unresectable stage III "
+                      "non-small cell lung cancer or limited-stage small cell lung cancer when the cancer has not grown. "
+                      "For unresectable stage III non-small cell lung cancer with certain EGFR changes, osimertinib (Tagrisso) "
+                      "may be an option after chemoradiation. Ask your medical oncologist which option fits your cancer and "
+                      "which symptoms to report."))
 
-    story.append(sub("Increased Pneumonitis Risk"))
+    story.append(sub("Increased Pneumonitis &amp; Muscle-Reaction Risks"))
     story.append(body("Durvalumab can cause pneumonitis <b>independently</b> of radiation. "
                       "Combined risk is <b>higher than radiation alone.</b> "
-                      "Be extra vigilant: report any breathing changes immediately."))
+                      "Be extra vigilant: call your oncology team the same day for any new or worsening breathing changes "
+                      "(call 911 for severe trouble breathing, chest pain, fainting, or sudden severe muscle weakness, "
+                      "drooping eyelids, or double vision)."))
+    story.append(body("Osimertinib (Tagrisso) can also cause lung inflammation; report breathing changes the same day. "
+                      "Rarely, osimertinib can also cause severe muscle pain or weakness (myositis with elevated muscle "
+                      "enzymes/CPK) \u2014 report any unexplained muscle pain, tenderness, or weakness to your oncology team."))
 
-    story.append(sub("Other Immune-Related Side Effects"))
+    story.append(sub("Other Immune-Related Side Effects (Durvalumab)"))
     story.append(bullet("<b>Skin rash:</b> New rash on body (not just treated area)"))
     story.append(bullet("<b>Diarrhea:</b> Loose stools, increased frequency"))
     story.append(bullet("<b>Thyroid changes:</b> Fatigue, weight gain/loss, temperature intolerance"))
@@ -553,18 +524,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Hepatitis:</b> Jaundice, dark urine, light stools (rare)"))
     story.append(spacer(4))
 
-    story.append(callout("<b>IMPORTANT:</b> Report ANY new symptom to your oncology team. "
-                          "Immune-related adverse events can affect any organ and may develop weeks to months after starting durvalumab."))
+    story.append(callout("<b>IMPORTANT:</b> Call your oncology team the same day for new or worsening symptoms "
+                          "(and call 911 for severe emergencies). Immune-related side effects can affect any organ "
+                          "and may develop weeks to months after starting durvalumab."))
 
     # ── SECTION 10: EMOTIONAL SUPPORT ───────────────────────
-    story.append(sub("If You Have an EGFR Mutation (Targeted Therapy Instead)"))
-    story.append(body("Some patients with EGFR-mutant non-small cell lung cancer may receive "
-                      "<b>osimertinib (Tagrisso)</b> after chemoRT instead of durvalumab, based on "
-                      "the LAURA trial. This targeted therapy has different side effects from immunotherapy. "
-                      "Your oncologist will discuss which option is right for your specific cancer."))
-    story.append(spacer(4))
-
-    story.append(section("Section 10 \u2014 Emotional Support & Caregivers"))
+    story.append(section("Section 10 \u2014 Emotional Support &amp; Caregivers"))
     story.append(body("Lung cancer carries a unique burden. Many patients feel guilt (smoking history or perceived risk factors). "
                       "<b>Cancer is NOT your fault.</b> You are not radioactive. You deserve compassion \u2014 from your team and from yourself."))
 
@@ -572,38 +537,71 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Talk to our social worker or chaplain. They are here for this."))
     story.append(bullet("Ask about support groups (LUNGevity Foundation, American Lung Association)."))
     story.append(bullet("If anxiety or depression interferes with daily life, we can prescribe medication."))
-    story.append(bullet("Your family/partner can be in the room during treatment. You are not radioactive."))
+    story.append(bullet("External-beam radiation does not make you radioactive. Family and friends may be with you before "
+                        "and after treatment, but they must leave the treatment room while the machine is on. The radiation "
+                        "therapists can see, hear, and speak with you during treatment."))
 
     story.append(sub("For Caregivers"))
     story.append(bullet("<b>Batch-cook and freeze meals</b> before treatment starts."))
     story.append(bullet("<b>Drive them to appointments</b> if possible (fatigue + pain meds = unsafe driving)."))
-    story.append(bullet("<b>Remind them to do breathing exercises and mouth rinses</b> \u2014 compliance drops when they feel terrible."))
+    story.append(bullet("<b>Remind them to do breathing exercises</b> \u2014 compliance drops when they feel terrible."))
     story.append(bullet("<b>Take care of yourself too.</b> Caregiver burnout is real. Ask about respite care."))
 
     # ── RED FLAGS ───────────────────────────────────────────
     story.append(PageBreak())
     story.append(section("Section 11 \u2014 Red Flags: When to Call Us"))
-    story.append(bold("Call us immediately if you experience any of the following:"))
+    _rf_phone = esc(cfg["phone"]) if cfg.get("phone") else "___________________________"
+    story.append(bold("Call 911 now for severe or sudden trouble breathing, blue or gray lips, fainting, new "
+                      "confusion, trouble speaking in full sentences, new chest pressure or severe chest pain, "
+                      "heavy or ongoing coughing up blood, or sudden leg swelling with shortness of breath. "
+                      "Do not drive yourself. Go to the ER now if you are on chemotherapy with known or possible "
+                      "neutropenia (low white blood cells) and have a fever of 100.4\u00b0F (38.0\u00b0C) or higher, "
+                      "shaking chills, or feel very ill \u2014 tell them you are on chemotherapy. Call our clinic "
+                      "the same day for the remaining symptoms below. The Action column tells you which. "
+                      f"Radiation oncology phone: {_rf_phone}."))
     story.append(spacer(4))
 
     red_flags = [
-        ["Fever over 100.4\u00b0F",                     "May indicate infection"],
-        ["New/worsening shortness of breath",            "Possible pneumonitis \u2014 URGENT"],
-        ["Coughing up blood (>1 tsp)",                   "Needs immediate evaluation"],
-        ["New or worsening cough (post-treatment)",      "Possible pneumonitis"],
-        ["Unable to keep liquids down 24+ hours",        "Severe dehydration"],
-        ["Chest pain",                                   "Multiple causes \u2014 needs evaluation"],
-        ["Cannot speak in full sentences",               "Respiratory emergency"],
-        ["Sudden leg swelling + shortness of breath",    "Possible blood clot (PE)"],
-        ["Uncontrolled pain despite meds",               "Stronger options available"],
-        ["New rash or severe diarrhea (if on durvalumab)", "Immune-related side effect"],
+        ["Severe or sudden trouble breathing, blue/gray lips, or trouble speaking in full sentences",
+         "Possible severe pneumonitis, blood clot, or airway/heart emergency",
+         "Call 911"],
+        ["New chest pressure, severe chest pain, fainting, or new confusion",
+         "Possible heart emergency, blood clot, or low oxygen",
+         "Call 911"],
+        ["Heavy or ongoing coughing up blood",
+         "Risk of serious airway bleeding",
+         "Call 911"],
+        ["Sudden leg swelling with shortness of breath",
+         "Possible blood clot (DVT / pulmonary embolism)",
+         "Call 911"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher",
+         "May indicate serious infection requiring urgent antibiotics",
+         "Go to ER now if on chemo with known/possible neutropenia or chills; otherwise call clinic same day"],
+        ["New or worsening cough, or mild shortness of breath",
+         "Possible pneumonitis, infection, or other lung change",
+         "Call clinic same day"],
+        ["Any new streaks of blood in mucus",
+         "Needs prompt oncology evaluation",
+         "Call clinic same day"],
+        ["Trouble swallowing fluids or medicines, much less urine, or dizziness",
+         "Risk of dehydration or severe esophagitis",
+         "Call clinic same day"],
+        ["Unexplained muscle pain, tenderness, or weakness (on osimertinib or immunotherapy)",
+         "Possible myositis or immune-related reaction",
+         "Call clinic same day (Call 911 if drooping eyelids, double vision, or trouble breathing)"],
+        ["Pain or nausea that is not controlled",
+         "Stronger symptom options are available",
+         "Call clinic same day"],
     ]
     rf_table = Table(
         [[Paragraph("Symptom", ST["red_flag_header"]),
-          Paragraph("Why It Matters", ST["red_flag_header"])]] +
-        [[Paragraph(s, ST["table_cell_bold"]), Paragraph(w, ST["table_cell"])]
-         for s, w in red_flags],
-        colWidths=[2.8*inch, 3.9*inch],
+          Paragraph("Why It Matters", ST["red_flag_header"]),
+          Paragraph("Action", ST["red_flag_header"])]] +
+        [[Paragraph(s, ST["table_cell_bold"]),
+          Paragraph(w, ST["table_cell"]),
+          Paragraph(a, ST["table_cell_bold"])]
+         for s, w, a in red_flags],
+        colWidths=[1.85*inch, 2.85*inch, 2.0*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -624,18 +622,6 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(section("Section 12 \u2014 Long-Term Follow-Up"))
     story.append(callout("Treatment ending is not the end of your care. These are lifelong considerations."))
 
-    story.append(sub("Pneumonitis Monitoring (Months 1\u20136 Post-RT)"))
-    story.append(body("We monitor closely during the high-risk period. "
-                      "Chest X-rays or CT scans may be ordered. Pulmonary function tests help detect early changes."))
-
-    story.append(sub("Cardiac Monitoring"))
-    story.append(body("Radiation to the chest can affect your heart (pericarditis, coronary artery disease). "
-                      "We will monitor your heart periodically per guidelines."))
-
-    story.append(sub("Smoking Cessation (Lifelong)"))
-    story.append(body("Permanent smoking cessation is non-negotiable for survival. "
-                      "We continue to offer support and counseling forever."))
-
     story.append(sub("CT Surveillance"))
     story.append(body("You will have follow-up CT scans per your oncology schedule to monitor for recurrence or new lung nodules. "
                       "Attend all scheduled scans."))
@@ -645,9 +631,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "If you develop progressive difficulty swallowing months/years later, let us know. "
                       "Dilation is available if needed."))
 
-    story.append(sub("Second Cancer Screening"))
-    story.append(body("You are at higher risk for second cancers. Avoid tobacco and alcohol permanently. "
-                      "Report any new lumps, non-healing sores, or unexplained symptoms."))
+    story.append(sub("Second Cancers"))
+    story.append(body("People treated for lung cancer have a higher risk of developing another lung or tobacco-related cancer. "
+                      "Stay tobacco-free, limit alcohol, keep your scheduled CT surveillance, and report any new cough, "
+                      "shortness of breath, unexplained weight loss, or other persistent symptoms."))
 
     # ── RECOMMENDED PRODUCTS ───────────────────────────────
     story.append(section("Recommended Products"))
@@ -658,7 +645,6 @@ def build_guide(output_path: str, cfg: dict | None = None):
     products = [
         ["Skin Care",   "Aquaphor Healing Ointment",       "~$12"],
         ["Skin Care",   "Eucerin Original",                "~$10"],
-        ["Esophagitis", "Mylanta (for mouthwash mix)",     "~$10"],
         ["Esophagitis", "Ensure Max Protein (30g/8oz)",    "~$28/12pk"],
         ["Esophagitis", "Boost VHC (530 cal/8oz)",         "~$55/27pk"],
         ["Cough",       "Delsym (Dextromethorphan)",       "~$12"],
@@ -693,35 +679,54 @@ def build_guide(output_path: str, cfg: dict | None = None):
     ]))
     story.append(prod_table)
     story.append(spacer(6))
-    story.append(callout("Prescriptions (Lidocaine, pain meds, Gabapentin, Chantix, anti-nausea meds) "
-                          "will be sent to your pharmacy by your care team."))
+    story.append(callout("If your care team prescribes lidocaine, pain medicines, quit-smoking medicines, or "
+                          "anti-nausea medicines, they will be sent to your pharmacy."))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _hdr_inst = esc(cfg.get("institution", ""))
+    _hdr_spec = esc(cfg.get("specialty", ""))
+    if _hdr_inst or _hdr_spec:
+        _hdr = f"{_hdr_inst} — {_hdr_spec}" if (_hdr_inst and _hdr_spec) else (_hdr_inst or _hdr_spec)
+        story.append(sub(_hdr))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
     story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc(cfg['phone'])}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
     story.append(spacer(10))
     story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
 
     story.append(spacer(30))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    _c_inst = esc(cfg.get("institution", ""))
+    _c_locs = esc(cfg.get("locations", ""))
+    _loc = f"{_c_inst} \u2014 {_c_locs}" if (_c_inst and _c_locs) else (_c_inst or _c_locs)
+    _closing_lines = []
+    if cfg.get("doctor_name"):
+        _closing_lines.append(f"<b>{esc(cfg['doctor_name'])}</b>")
+    if cfg.get("specialty"):
+        _closing_lines.append(esc(cfg["specialty"]))
+    if _loc:
+        _closing_lines.append(_loc)
+    _closing_lines.append(f"Document Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}")
+    story.append(Paragraph("<br/>".join(_closing_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("lung")))
 
     # ── BUILD ───────────────────────────────────────────────
     doc = SimpleDocTemplate(

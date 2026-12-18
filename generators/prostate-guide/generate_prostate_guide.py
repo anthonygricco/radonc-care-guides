@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 """
 Prostate Radiotherapy Supportive Care Guide — PDF Generator
-Generates a polished, patient-facing PDF from the v1.0 guide content.
+Generates a polished, patient-facing PDF guide.
 Customizable: doctor name, institution, contact info, version date.
 """
 from __future__ import annotations
 
 import sys
 import os
-from datetime import datetime
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from xml.sax.saxutils import escape as xml_escape
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
-from reportlab.lib.colors import HexColor, white, black
+from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
+    PageBreak, HRFlowable
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -44,13 +46,16 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
+
+def esc(val) -> str:
+    return xml_escape(str(val))
 
 
 # ── Styles ─────────────────────────────────────────────────────
@@ -248,16 +253,20 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(30))
 
     if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" \u2014 {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    _cov_loc = " \u2014 ".join(p for p in [esc(cfg["institution"]), esc(cfg["locations"])] if p)
+    if _cov_loc:
+        story.append(Paragraph(_cov_loc, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based protocols from NCCN, ASTRO, and clinical trials",
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
+    story.append(Paragraph("Evidence-based protocols from ASTRO 2026, NCCN, and clinical trials",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
@@ -270,21 +279,25 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(6))
 
     story.append(sub("Treatment Timeline"))
-    timeline_data = [
-        ["Conventional RT",           "39\u201345 fractions",   "Over 8\u20139 weeks"],
-        ["Moderate Hypofractionation", "20\u201328 fractions",   "Over 4\u20136 weeks (less frequent)"],
-        ["SBRT (Stereotactic)",        "5 fractions",           "Over 1\u20132 weeks (highly targeted)"],
-    ]
-    story.append(table_simple(
-        ["Treatment Type", "Number of Sessions", "Duration"],
-        timeline_data,
-        col_widths=[2.2*inch, 2.0*inch, 2.5*inch],
-    ))
+    story.append(body("Under the 2026 ASTRO prostate radiation guideline, moderate hypofractionation (typically "
+                      "20 or 28 external-beam treatments) is recommended across risk groups, and 5-treatment "
+                      "stereotactic body radiation therapy (SBRT) is a standard option for many patients with "
+                      "localized prostate cancer. Some plans \u2014 such as postoperative or pelvic lymph-node "
+                      "courses \u2014 use a longer schedule. Your cancer risk, urinary health, prostate size, "
+                      "anatomy, prior surgery, lymph-node treatment, and your center\u2019s experience help "
+                      "determine the safest schedule."))
     story.append(spacer(10))
 
-    story.append(body("Side effects typically <b>begin in weeks 2\u20133</b>, peak during treatment "
-                      "and 1\u20132 weeks after, then gradually improve over 4\u201312 weeks. "
-                      "This guide helps you manage them."))
+    story.append(body("The timing of symptoms depends on the type of radiation and the area treated. "
+                      "Symptoms may build during treatment or start after the last visit. Many improve "
+                      "over weeks to months, but some can last or return later. Tell your care team about "
+                      "new or worsening symptoms at any time."))
+    story.append(spacer(6))
+    story.append(body("This guide covers several types of prostate treatment. External-beam radiation, "
+                      "five-treatment radiation, postoperative radiation, pelvic-node radiation, temporary HDR "
+                      "treatment, permanent seeds, and hormone therapy do not use the same preparation, "
+                      "side-effect, or safety instructions. Ask your care team to write down the exact "
+                      "treatment you are receiving. Your own treatment plan comes first."))
 
     # ── GOLDEN RULES ────────────────────────────────────────
     story.append(section("The Golden Rules"))
@@ -294,14 +307,13 @@ def build_guide(output_path: str, cfg: dict | None = None):
          "Follow your full/empty bladder instructions precisely before each treatment. "
          "Consistency = better treatment accuracy and fewer side effects."),
         ("2. Urinary Symptoms Are Expected",
-         "Frequency, urgency, weak stream, and burning are common. They peak during treatment "
-         "and improve after. Medications help. Tell your team if symptoms worsen unexpectedly."),
+         "Frequency, urgency, weak stream, and burning are common. Many improve over weeks to months "
+         "after treatment. Medications help. Tell your team if symptoms worsen unexpectedly."),
         ("3. Bowel Changes Are Manageable",
-         "Loose stools, urgency, and occasional rectal bleeding are expected. A low-residue diet "
-         "and medications control most symptoms. Most resolve completely within weeks of finishing."),
+         "Loose stools and urgency can happen. Tell your care team about any new blood in your stool."),
         ("4. Sexual Function Changes Gradually",
-         "Erectile dysfunction develops slowly over months to years, not overnight. Early intervention "
-         "with medications (\u201cuse it or lose it\u201d principle) improves outcomes significantly."),
+         "Erection problems can develop over months or years. Tell your care team if sexual function "
+         "matters to you."),
     ]
     for title, txt in rules:
         story.append(Paragraph(title, ST["golden_rule"]))
@@ -310,12 +322,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 1: BLADDER & URINARY SYMPTOMS ──────────────────────
     story.append(section("Section 1 \u2014 Bladder &amp; Urinary Symptoms"))
-    story.append(callout("Urinary side effects are the <b>most common</b> complaint with prostate RT. "
-                         "They are manageable and usually resolve completely."))
+    story.append(callout("Urinary symptoms can happen during or after treatment. Tell your care team "
+                         "about new or worsening symptoms."))
 
     story.append(sub("What to Expect"))
-    story.append(body("Symptoms typically begin in <b>weeks 2\u20133</b> and peak around weeks 5\u20136, "
-                      "then improve over 4\u20138 weeks after treatment."))
+    story.append(body("Urinary symptoms can happen during treatment or after the last visit. Many improve over "
+                      "weeks to months, but some can last or return later."))
     story.append(bullet("<b>Frequency:</b> Needing to urinate more often (every 1\u20132 hours)"))
     story.append(bullet("<b>Urgency:</b> Sudden, strong need to urinate"))
     story.append(bullet("<b>Nocturia:</b> Waking multiple times at night to urinate (most annoying)"))
@@ -324,31 +336,38 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Alpha-Blockers (First-Line Medication)"))
-    story.append(body('<b>Tamsulosin (Flomax)</b> is the most commonly used alpha-blocker for radiation-related '
-                      'urinary symptoms. It relaxes the muscles around the bladder neck, reducing urgency and '
-                      'improving flow. <b>Note:</b> Tamsulosin is typically started when symptoms develop, not '
-                      'prophylactically. Your team will prescribe it if you develop bothersome urinary symptoms.'))
-    story.append(bullet("<b>Dosing:</b> 0.4\u20130.8 mg once daily, typically at bedtime"))
+    story.append(body('<b>Tamsulosin (Flomax)</b> is often used for radiation-related urinary symptoms. '
+                      'It relaxes the muscles around the bladder neck, which may improve urine flow. It is '
+                      'usually started when symptoms develop, rather than for everyone before symptoms. Ask '
+                      'your care team whether it is appropriate for you. Do not start, stop, or change it on '
+                      'your own.'))
+    story.append(body("Medicines for urinary symptoms, diarrhea, erection problems, or hot flashes are not "
+                      "safe for everyone. Ask your care team before starting, stopping, or changing one. "
+                      "Tamsulosin can cause dizziness or fainting and can affect cataract or glaucoma surgery. "
+                      "Loperamide may be unsafe with bloody or black stool, fever, worsening pain, belly "
+                      "swelling, or possible infection. Sildenafil and tadalafil can be dangerous with nitrate "
+                      "medicines or riociguat and can lower blood pressure with tamsulosin. Oxybutynin can "
+                      "worsen constipation, confusion, certain eye problems, and trouble emptying the bladder. "
+                      "Ask your care team to review your health history and full medicine list. Get emergency "
+                      "help for chest pain, fainting, sudden vision or hearing loss, or an erection lasting more "
+                      "than four hours."))
     story.append(bullet("<b>Timing:</b> Take 30 minutes after the same meal each day"))
     story.append(bullet("<b>Side effects:</b> Dizziness, fainting (especially when rising from sitting). "
                         "Rise slowly from bed or chairs."))
-    story.append(bullet("<b>Effectiveness:</b> 60\u201370% of patients see significant improvement in "
-                        "urinary symptoms"))
     story.append(spacer(4))
 
     story.append(sub("Hydration Strategy"))
     story.append(body("How and when you drink matters as much as how much you drink."))
     story.append(bullet("<b>During the day:</b> Drink normally, spread throughout morning and afternoon"))
-    story.append(bullet("<b>After 6 PM:</b> Taper fluid intake to reduce nighttime voiding. "
-                        "Small sips of water only."))
-    story.append(bullet("<b>Before bed:</b> Minimize fluids. Urinate before sleeping."))
+    story.append(bullet("<b>Evening:</b> Reduce evening drinks only if nighttime urination is a problem."))
+    story.append(bullet("<b>Before bed:</b> Urinate before sleeping."))
     story.append(bullet("<b>Bladder protocol:</b> Follow your radiation team\u2019s instructions about "
                         "filling your bladder before treatment \u2014 this is critical for treatment accuracy."))
     story.append(spacer(4))
 
     story.append(sub("Bladder Irritants to Avoid"))
-    story.append(body("These worsen urgency and frequency:"))
-    story.append(bullet("<b>Caffeine:</b> Coffee, tea, energy drinks, chocolate \u2014 BIGGEST trigger"))
+    story.append(body("These may worsen urgency and frequency in some people:"))
+    story.append(bullet("<b>Possible triggers:</b> Food and drink triggers differ from person to person."))
     story.append(bullet("<b>Alcohol:</b> Beer, wine, liquor"))
     story.append(bullet("<b>Acidic foods/drinks:</b> Orange juice, tomatoes, spicy foods"))
     story.append(bullet("<b>Artificial sweeteners:</b> Aspartame, sucralose (in diet sodas, sugar-free candies)"))
@@ -356,36 +375,43 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Kegel Exercises (Pelvic Floor Strengthening)"))
-    story.append(body("Strengthening the pelvic floor can reduce urgency and improve continence."))
-    story.append(numbered(1, "<b>Identify the muscles:</b> Stop your urine mid-stream (do this ONCE to identify "
-                             "the muscles, then stop)."))
-    story.append(numbered(2, "<b>Contract:</b> Squeeze those muscles as hard as you can for 5 seconds."))
-    story.append(numbered(3, "<b>Release:</b> Relax for 5 seconds."))
-    story.append(numbered(4, "<b>Repeat:</b> 10 contractions, 3 times daily (morning, afternoon, evening)."))
-    story.append(callout("<b>Tip:</b> Do Kegels while sitting, standing, or lying down. They are most effective "
-                         "if done consistently for 8\u201312 weeks."))
+    story.append(body("Pelvic-floor exercises may help leakage or urgency, but the right exercise depends on "
+                      "your symptoms. Use a comfortable squeeze, relax fully, and stop if pain or urgency gets "
+                      "worse. Ask about pelvic-floor physical therapy if you have leakage, straining, pelvic "
+                      "pain, or trouble finding the right muscles. Drink enough to keep your urine pale yellow "
+                      "unless another clinician has limited your fluids."))
     story.append(spacer(4))
 
     story.append(sub("When to Call: Urinary Retention"))
-    story.append(body("<b>If you cannot urinate for 8+ hours or your bladder is painfully full</b>, "
-                      "this is a medical emergency. Call immediately. Your doctor may need to place a catheter."))
+    story.append(body("Call your radiation team now if you suddenly cannot pass urine or your lower belly feels "
+                      "full, painful, or swollen. Do not wait a set number of hours. If you cannot reach the team "
+                      "promptly, go to the emergency department. Burning and frequent urination can come from "
+                      "radiation, but fever, chills, cloudy or foul-smelling urine, new back pain, or a sudden "
+                      "change may be an infection. Call your care team the same day so they can decide whether "
+                      "you need a urine test or other care."))
 
     # ── SECTION 2: BOWEL & RECTAL SYMPTOMS ──────────────────
     story.append(section("Section 2 \u2014 Bowel &amp; Rectal Symptoms"))
     story.append(callout("Bowel symptoms are usually mild to moderate and respond well to diet and medication."))
 
     story.append(sub("What to Expect"))
-    story.append(body("Symptoms typically begin in <b>weeks 3\u20134</b> and resolve within weeks of finishing treatment."))
+    story.append(body("Bowel symptoms can happen during treatment or after the last visit. Tell your care team "
+                      "about new or worsening symptoms."))
     story.append(bullet("<b>Loose stools / diarrhea:</b> Most common"))
     story.append(bullet("<b>Increased frequency:</b> More frequent bowel movements"))
     story.append(bullet("<b>Urgency:</b> Sudden need to go (can be unpredictable)"))
-    story.append(bullet("<b>Mucus/blood:</b> Small amounts in stool are normal. Report heavy bleeding."))
+    story.append(bullet("<b>Mucus or blood:</b> Tell your care team about any new blood in your stool."))
     story.append(bullet("<b>Hemorrhoids/anal itching:</b> From straining or diarrhea"))
     story.append(spacer(4))
 
-    story.append(sub("Low-Residue Diet (Primary Strategy)"))
-    story.append(body("Low-residue foods are easier to digest and produce less stool, reducing frequency and urgency."))
-    story.append(bold("<u>Encouraged Foods:</u>"))
+    story.append(sub("Symptom-Guided Nutrition"))
+    story.append(body("Keep eating enough food and protein when you feel well. If loose stools, gas, or urgency "
+                      "begin, reduce foods that clearly worsen your symptoms and ask whether a temporary fiber "
+                      "change may help. A lower-fiber diet is not the best routine plan for everyone. Some "
+                      "probiotics may help in certain settings, but products are not interchangeable and may be "
+                      "unsafe for people with a weak immune system. Ask your care team or dietitian before "
+                      "starting one."))
+    story.append(bold("<u>If loose stools develop, foods often easier to tolerate:</u>"))
     story.append(bullet("White rice, pasta, white bread (soft only)"))
     story.append(bullet("Eggs, plain chicken, turkey, fish (well-cooked, not spicy)"))
     story.append(bullet("White potatoes (peeled), sweet potatoes (in moderation)"))
@@ -394,7 +420,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Smooth peanut butter (1 tbsp)"))
     story.append(spacer(4))
 
-    story.append(bold("<u>Foods to Avoid:</u>"))
+    story.append(bold("<u>Foods that may worsen loose stools for some people:</u>"))
     story.append(bullet("Whole grains, high-fiber cereals, bran"))
     story.append(bullet("Raw vegetables, salads, corn"))
     story.append(bullet("Beans, lentils, legumes"))
@@ -405,9 +431,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Medications"))
-    story.append(bullet("<b>Loperamide (Imodium):</b> Over-the-counter, reduces loose stools. "
-                        "Dosing: 2\u20134 mg as needed (max 8 mg/day). Safe, well-tolerated."))
-    story.append(bullet("<b>Diphenoxylate (Lomotil):</b> Prescription alternative if Imodium doesn\u2019t work."))
+    story.append(bullet("<b>Loperamide (Imodium):</b> Ask your care team before starting loperamide, and do not use "
+                        "it if you have fever or blood in your stool."))
+    story.append(bullet("<b>Diphenoxylate (Lomotil):</b> Prescription alternative if loperamide does not work."))
     story.append(spacer(4))
 
     story.append(sub("Hemorrhoid &amp; Anal Comfort Management"))
@@ -419,19 +445,17 @@ def build_guide(output_path: str, cfg: dict | None = None):
                         "Pat dry with soft cloth."))
     story.append(spacer(4))
 
-    story.append(sub("Probiotics"))
-    story.append(body("Lactobacillus-based probiotics have <b>moderate evidence</b> for reducing diarrhea severity "
-                      "in pelvic RT. They are safe and may help."))
-    story.append(bullet("<b>Example:</b> Culturelle, Align, VSL#3"))
-    story.append(bullet("<b>Dosing:</b> Take as directed on package, daily"))
-    story.append(spacer(4))
-
     story.append(sub("Rectal Bleeding"))
-    story.append(body("Small amounts of blood in stool are <b>normal and usually self-limited</b> during pelvic RT. "
-                      "Report <b>heavy bleeding</b> (soaking pads) immediately."))
-    story.append(callout("<b>Important:</b> Long-term radiation proctitis (chronic rectal bleeding) is rare (<5%) "
-                         "with modern IMRT. When it occurs, it can develop years after treatment and may require "
-                         "endoscopic intervention. Monitor for any ongoing bleeding beyond 3 months post-RT."))
+    story.append(body("Tell your care team about any new blood in your stool. Radiation irritation is one "
+                      "possible cause, but it is not the only cause. Call urgently for heavy or ongoing bleeding, "
+                      "blood clots, black or tarry stool, severe belly pain, dizziness, fainting, marked weakness, "
+                      "or shortness of breath. Do not stop a blood thinner unless the clinician who manages it "
+                      "tells you to."))
+    story.append(spacer(4))
+    story.append(body("Before a colonoscopy or rectal procedure, tell the gastroenterologist that you have had "
+                      "prostate radiation. A biopsy of the front wall of the rectum can rarely cause an abnormal "
+                      "opening between the rectum and urinary tract, especially after permanent seed treatment. "
+                      "The biopsy should be done only when clearly needed and coordinated with your radiation team."))
 
     # ── SECTION 3: SEXUAL HEALTH & ERECTILE FUNCTION ──────────
     story.append(section("Section 3 \u2014 Sexual Health &amp; Erectile Function"))
@@ -439,16 +463,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
                          "of prostate RT. It is also the most treatable. Talk about it early."))
 
     story.append(sub("Timeline"))
-    story.append(body("Unlike surgery, ED from radiation develops <b>GRADUALLY</b> over months to years, not immediately."))
-    story.append(bullet("Immediate post-RT (0\u20136 months): Most men maintain baseline function"))
-    story.append(bullet("6\u201312 months: Some difficulty with erections may begin"))
-    story.append(bullet("1\u20132 years: ED becomes more apparent in 30\u201350% of men"))
-    story.append(bullet("2\u20135 years: Up to 60\u201380% experience some degree of ED (depends on age, comorbidities)"))
-    story.append(spacer(4))
-
-    story.append(sub("Mechanism"))
-    story.append(body("Radiation damages the small blood vessels supplying the penis, reducing blood flow needed "
-                      "for erections. It is a vascular problem, not a neurological or hormonal one."))
+    story.append(body("Erection problems can develop over months or years. Blood flow is important, but nerves, "
+                      "age, erections before treatment, diabetes, heart health, medicines, stress, and hormone "
+                      "therapy may also play a part. One percentage cannot predict what will happen to you. Tell "
+                      "your care team if sexual function matters to you. Treatment can help symptoms, but taking "
+                      "tadalafil every day during radiation has not been shown to prevent later erection problems. "
+                      "Ask your care team about options that fit your goals, medicines, and heart health."))
     story.append(spacer(4))
 
     story.append(sub("Risk Factors"))
@@ -463,25 +483,13 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(sub("First-Line Treatment: PDE5 Inhibitors"))
     story.append(body("These medications improve blood flow to the penis and are effective in 60\u201370% of men "
                       "with radiation-induced ED."))
-    story.append(bullet("<b>Sildenafil (Viagra):</b> 50\u2013100 mg, taken 30\u201360 minutes before sexual activity. "
-                        "Cost: ~$15\u201350 per pill (GoodRx pricing with generic)."))
-    story.append(bullet("<b>Tadalafil (Cialis):</b> 10\u201320 mg, taken 30\u201360 minutes before activity. "
-                        "Also available as daily low-dose (5 mg daily). Cost: ~$20\u201360 per pill."))
-    story.append(bullet("<b>Vardenafil (Levitra):</b> Alternative option"))
-    story.append(spacer(4))
-
-    story.append(bold("<u>Early Treatment Matters:</u>"))
-    story.append(body("Consider starting PDE5 inhibitors <b>early</b> if ED develops. While the concept of "
-                      "\u201cpenile rehabilitation\u201d (daily PDE5 inhibitors to prevent ED) was widely promoted, "
-                      "randomized trials (e.g., REACTT) have not shown that daily tadalafil prevents long-term "
-                      "ED after prostate cancer treatment. However, <b>treating ED symptoms early</b> when they "
-                      "occur is reasonable and may preserve sexual confidence and relationship quality. "
-                      "Discuss timing and approach with your team."))
+    story.append(bullet("<b>Sildenafil (Viagra), tadalafil (Cialis), and vardenafil (Levitra):</b> "
+                        "Prescription options. Your care team can review which, if any, is safe for you."))
     story.append(spacer(4))
 
     story.append(sub("Other Treatment Options"))
-    story.append(bullet("<b>Vacuum erection devices (penis pumps):</b> ~$100\u2013300. FDA-approved, effective, "
-                        "safe. No drug interactions."))
+    story.append(bullet("<b>Vacuum erection devices (penis pumps):</b> ~$100\u2013300. Effective and "
+                        "safe."))
     story.append(bullet("<b>Penile injections (alprostadil):</b> Self-injected into the penis. Works in 70\u201380% "
                         "of men who don\u2019t respond to pills. More invasive but highly effective."))
     story.append(bullet("<b>Penile implants:</b> Surgical option for severe ED not responding to other treatments. "
@@ -511,53 +519,53 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Urology referral available for specialized sexual medicine consultation"))
 
     # ── SECTION 4: HORMONE THERAPY (ADT) SIDE EFFECTS ──────────
-    story.append(section("Section 4 \u2014 Androgen Deprivation Therapy (ADT) Side Effects"))
+    story.append(section("Section 4 \u2014 Hormone Therapy (ADT) Side Effects"))
     story.append(callout("Many prostate cancer patients receive hormone therapy (ADT) in addition to radiation. "
                          "If you\u2019re on ADT, these side effects are separate from radiation effects."))
 
     story.append(sub("Common ADT Medications"))
-    story.append(bullet("<b>GnRH agonists:</b> Lupron, Goserelin (Zoladex), Eligard"))
-    story.append(bullet("<b>GnRH antagonists:</b> Degarelix (Firmagon)"))
-    story.append(bullet("<b>Androgen receptor inhibitors:</b> Enzalutamide (Xtandi), Bicalutamide (Casodex)"))
+    story.append(body("Hormone-treatment medicines work in different ways and have different side effects and "
+                      "monitoring needs. Most hormone therapy is given as injections or oral pills, and "
+                      "transdermal estradiol (estrogen) skin patches have been added as a guideline-listed ADT "
+                      "option for selected men \u2014 ask your oncologist whether this applies to your plan. Ask "
+                      "your team to write down the name and purpose of each medicine you receive. Sex drive often "
+                      "falls and may become very low, but the amount of change differs. Recovery after the last "
+                      "treatment may take months or longer and depends on age, treatment length, and the medicine used."))
     story.append(spacer(4))
 
     story.append(sub("Major ADT Side Effects"))
     story.append(bullet("<b>Hot flashes:</b> Sudden sweating, flushing. Affects 70\u201380% of men. Most bothersome."))
     story.append(bullet("<b>Fatigue:</b> Profound, sometimes debilitating"))
     story.append(bullet("<b>Weight gain:</b> Average 5\u201310 lbs in first year (metabolic change)"))
-    story.append(bullet("<b>Loss of libido / ED:</b> Complete loss of sexual desire (hormonal, not vascular)"))
-    story.append(bullet("<b>Mood changes:</b> Irritability, depression, anxiety"))
+    story.append(bullet("<b>Mood changes:</b> Irritability, depression, anxiety. Tell your care team right away about "
+                        "any thoughts of harming yourself. In a crisis, call or text 988 (or call 911 for immediate danger)."))
     story.append(bullet("<b>Osteoporosis:</b> Bone loss accelerated"))
-    story.append(bullet("<b>Metabolic syndrome:</b> Increased blood sugar, cholesterol, blood pressure"))
+    story.append(bullet("<b>Higher blood sugar, cholesterol, blood pressure, and body fat:</b> Hormone therapy "
+                        "can affect these."))
     story.append(bullet("<b>Muscle loss:</b> Reduced muscle mass and strength"))
     story.append(spacer(4))
 
     story.append(sub("Hot Flash Management"))
-    story.append(bullet("<b>Venlafaxine (Effexor):</b> Antidepressant, effective for hot flashes. "
-                        "Dosing: 37.5\u2013150 mg daily. 60\u201370% respond well."))
-    story.append(bullet("<b>Gabapentin (Neurontin):</b> 300\u20131800 mg daily in divided doses. Alternative option."))
-    story.append(bullet("<b>Oxybutynin:</b> 5\u201315 mg daily. Originally an overactive bladder medication, "
-                        "but shown in randomized trials to reduce hot flash frequency by ~80%. "
-                        "Ask your team if this is appropriate for you."))
     story.append(bullet("<b>Lifestyle measures:</b> Keep environment cool, avoid caffeine/spicy foods, "
                         "wear breathable clothing, moisture-wicking fabrics."))
     story.append(bullet("<b>Cooling products:</b> Cooling towels (~$10\u201315), cotton sheets, cooling pillows."))
     story.append(spacer(4))
 
     story.append(sub("Bone Health on ADT"))
-    story.append(body("ADT accelerates bone loss. Monitoring and prevention are critical."))
-    story.append(numbered(1, "<b>Baseline DEXA scan:</b> Within 3 months of starting ADT. Repeat every 2 years (or annually if osteopenia detected)."))
-    story.append(numbered(2, "<b>Calcium + Vitamin D supplementation:</b> 1000\u20131200 mg calcium, "
-                             "800\u20131000 IU vitamin D daily"))
-    story.append(numbered(3, "<b>Weight-bearing exercise:</b> Walking, resistance training, step-ups"))
-    story.append(numbered(4, "<b>Repeat DEXA:</b> Every 1\u20132 years to monitor bone density"))
-    story.append(numbered(5, "<b>Bisphosphonates:</b> If DEXA shows significant loss, medications like "
-                             "Zoledronic acid or Risedronate may be prescribed"))
+    story.append(body("Hormone therapy can weaken bones. Ask whether you need a fracture-risk review and a "
+                      "bone-density scan. The timing depends on your treatment length, age, first scan, prior "
+                      "fractures, falls, and other health risks. Food, safe weight-bearing activity, strength "
+                      "exercise, and avoiding tobacco support bone health, but they may not be enough for everyone. "
+                      "Ask your care team whether you need calcium, vitamin D, a blood test, dental care, or a "
+                      "bone-strengthening medicine."))
+    story.append(numbered(1, "<b>Weight-bearing exercise:</b> Walking, resistance training, step-ups"))
+    story.append(numbered(2, "<b>Bone-strengthening medicines:</b> If bone loss or fracture risk is high, "
+                             "medications such as zoledronic acid or denosumab may be prescribed"))
     story.append(spacer(4))
 
-    story.append(sub("Exercise is CRITICAL on ADT"))
-    story.append(body("Exercise is the single best intervention for ADT-related side effects. "
-                      "The IRONMAN and Exercise Medicine trials confirm that combined aerobic + resistance "
+    story.append(sub("Exercise During Hormone Therapy (ADT)"))
+    story.append(body("Exercise is one of the most important interventions for ADT-related side effects. "
+                      "Randomized trials show that combined aerobic + resistance "
                       "training significantly reduces fatigue, preserves muscle, and improves quality of life on ADT."))
     story.append(bullet("<b>Aerobic exercise:</b> 150 minutes/week moderate intensity (brisk walking, cycling, swimming). "
                         "Aim for 30 minutes most days. Reduces fatigue, improves cardiovascular health and mood."))
@@ -568,9 +576,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Metabolic Monitoring"))
-    story.append(body("ADT increases cardiovascular and metabolic risks (the PRONOUNCE trial confirmed "
-                      "comparable CV event rates between GnRH agonists and antagonists, so the choice of ADT "
-                      "agent matters less than proactive CV risk management). Regular monitoring is essential:"))
+    story.append(body("Hormone therapy can affect blood pressure, cholesterol, blood sugar, weight, and heart "
+                      "health. The PRONOUNCE study ended early and did not prove that the two hormone-therapy "
+                      "drug types have the same heart risk. The best medicine depends on your cancer, heart "
+                      "history, other medicines, and practical needs. Heart-risk review and follow-up remain "
+                      "important with every type of hormone therapy."))
     story.append(bullet("<b>Baseline labs:</b> Fasting glucose, HbA1c, lipid panel before ADT starts."))
     story.append(bullet("<b>Cardiology referral:</b> Consider if pre-existing CV disease or multiple risk factors."))
     story.append(bullet("<b>Statin therapy:</b> Discuss with your PCP if lipids worsen on ADT."))
@@ -619,7 +629,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Sun Protection"))
     story.append(body("If external beam fields exposed skin, use SPF 45+ sunscreen daily on those areas. "
-                      "This is more relevant if SBRT used (minimal skin exposure)."))
+                      "This is less relevant if SBRT used (minimal skin exposure)."))
 
     # ── SECTION 7: NUTRITION & WEIGHT ──────────────────────────
     story.append(section("Section 7 \u2014 Nutrition &amp; Weight Management"))
@@ -633,10 +643,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Nutritional Goals"))
-    story.append(numbered(1, "<b>Protein for muscle preservation:</b> 1.0\u20131.2 g/kg body weight daily. "
-                             "Examples: 180-lb man = 80\u201398g protein/day. This requires deliberate planning on ADT."))
-    story.append(numbered(2, "<b>Bone health:</b> Calcium-rich foods (dairy, leafy greens, fortified foods). "
-                             "Supplement if needed (1000\u20131200 mg/day)."))
+    story.append(numbered(1, "<b>Protein for muscle preservation:</b> About 1.0\u20131.2 g/kg body weight daily "
+                             "(for example, 82\u201398 g/day for a 180-lb person). Your dietitian sets your exact target. "
+                             "This requires deliberate planning on ADT."))
+    story.append(numbered(2, "<b>Bone health:</b> Ask your care team which foods and supplements are right for you."))
     story.append(numbered(3, "<b>Heart-healthy diet:</b> Mediterranean-style diet recommended on ADT. "
                              "Olive oil, fish, vegetables, whole grains, nuts."))
     story.append(numbered(4, "<b>Avoid excessive calorie intake:</b> Despite increased hunger (hormonal), "
@@ -647,7 +657,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("<b>Limit or avoid.</b> Alcohol is a bladder irritant and increases metabolic risk on ADT."))
 
     story.append(sub("Supplements"))
-    story.append(body("<b>Calcium + Vitamin D:</b> Essential on ADT. Supplement if diet insufficient."))
+    story.append(body("Ask your care team whether you need calcium, vitamin D, or other supplements."))
     story.append(callout("<b>Do NOT take:</b> Herbal supplements, high-dose antioxidants, or supplements "
                          "claiming to \u201cblock testosterone\u201d without discussing with your oncologist first."))
 
@@ -664,9 +674,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Support Resources"))
-    story.append(bullet("<b>Us TOO International:</b> ustoo.org — Prostate cancer support groups, online resources"))
-    story.append(bullet("<b>ZERO — The End of Prostate Cancer:</b> zerocancer.org — Research, advocacy, support"))
-    story.append(bullet("<b>American Cancer Society \u201cMan to Man\u201d:</b> Peer support groups"))
+    story.append(bullet("<b>Us TOO Support Groups (now part of ZERO):</b> ustoo.org \u2014 Prostate cancer support groups, online resources"))
+    story.append(bullet("<b>ZERO Prostate Cancer:</b> zerocancer.org \u2014 Research, advocacy, support (ZERO360 helpline: 1-844-937-6360)"))
+    story.append(bullet("<b>American Cancer Society Cancer Survivors Network:</b> csn.cancer.org \u2014 Peer support"))
     story.append(bullet("<b>Your hospital social worker:</b> Free counseling and support navigation"))
     story.append(bullet("<b>Sex therapist:</b> Specialized therapist for sexual health and relationship support"))
     story.append(bullet("<b>Couples counseling:</b> Address relationship/sexual impact with professional help"))
@@ -677,8 +687,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "Medications (SSRIs, others) are safe and effective."))
 
     story.append(sub("Radiation Safety"))
-    story.append(body("<b>You are NOT radioactive.</b> It is safe to be close to family, partners, children, and pets "
-                      "throughout your treatment."))
+    story.append(body("External-beam radiation does not make you radioactive. After temporary HDR brachytherapy, "
+                      "no radiation stays in your body once the source is removed. Permanent radioactive seeds "
+                      "give off a small amount of radiation for a time. Follow the written safety steps from your "
+                      "brachytherapy team, especially around pregnant people and young children."))
 
     # ── SECTION 9: TREATMENT-DAY TIPS ────────────────────────────
     story.append(section("Section 9 \u2014 Treatment-Day Tips"))
@@ -694,7 +706,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(sub("Bowel Preparation"))
     story.append(body("An empty rectum improves treatment accuracy and reduces side effects."))
     story.append(bullet("<b>Try to have a bowel movement</b> before arriving for treatment"))
-    story.append(bullet("<b>If frequent diarrhea:</b> Use an antidiarrheal (Imodium) or adjust timing"))
+    story.append(bullet("<b>If frequent diarrhea:</b> Ask your care team before using an antidiarrheal (such as loperamide) or adjusting meal timing"))
     story.append(spacer(4))
 
     story.append(sub("Clothing &amp; Comfort"))
@@ -704,28 +716,59 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── RED FLAGS ──────────────────────────────────────────────
     story.append(PageBreak())
-    story.append(section("Section 10 — Red Flags: When to Call Us"))
-    story.append(bold("Call us immediately if you experience any of the following:"))
+    story.append(section("Section 10 \u2014 Red Flags: When to Call Us"))
+    _rf_phone = (f"Radiation oncology phone: <b>{esc(cfg['phone'])}</b>."
+                 if cfg.get("phone") else
+                 "Your care team phone: ___________________________.")
+    story.append(body("<b>Call 911 immediately</b> for new chest pain, severe or sudden trouble breathing, fainting "
+                      "(passing out), coughing blood, heavy bleeding, or new leg weakness with loss of bladder or "
+                      "bowel control."))
+    story.append(body("<b>Go to the emergency department now</b> if you cannot pass urine (urinary retention), have "
+                      "heavy rectal or urinary bleeding with large clots, or have severe abdominal or pelvic pain."))
+    story.append(body("<b>Call our clinic the same day</b> for a <b>fever of 100.4\u00b0F (38.0\u00b0C) or higher</b> "
+                      "(go to the ER if you have shaking chills or feel very ill), new one-sided leg swelling, mild "
+                      "blood in the urine or stool, mild lightheadedness when standing, repeated vomiting, worsening "
+                      f"diarrhea, or rapidly worsening pain. {_rf_phone}"))
     story.append(spacer(4))
 
     red_flags = [
-        ["Unable to urinate (8+ hours)",    "Urinary retention — URGENT. May need catheter."],
-        ["Fever over 100.4\u00b0F",          "Possible UTI or infection requiring antibiotics"],
-        ["Heavy rectal bleeding",           "Soaking pads. Needs evaluation."],
-        ["Blood clots in urine",            "Hematuria. May require intervention."],
-        ["Severe abdominal pain",           "Multiple possible causes. Needs assessment."],
-        ["Chest pain / shortness of breath", "Possible cardiac event (especially on ADT)"],
-        ["Severe leg swelling (one side)",  "Possible deep vein thrombosis (DVT)"],
-        ["Uncontrolled pain",               "Stronger medications available"],
-        ["No bowel movement 3+ days",       "Constipation may need intervention"],
-        ["Dizziness / fainting",            "May be Flomax side effect — medication adjustment needed"],
+        ["Chest pain, severe trouble breathing, fainting (passing out), or coughing blood",
+         "Possible heart, lung, blood-clot, or severe blood-pressure emergency",
+         "Call 911"],
+        ["New leg weakness with loss of bladder or bowel control",
+         "Possible spinal cord emergency; needs immediate evaluation",
+         "Call 911"],
+        ["Heavy rectal bleeding or heavy urinary bleeding with large clots",
+         "Risk of significant blood loss or clot blockage; needs emergency evaluation",
+         "Call 911 / Go to ER now"],
+        ["Unable to urinate (urinary retention)",
+         "Bladder blockage emergency \u2014 do not wait; may need catheter",
+         "Go to ER now"],
+        ["Severe abdominal or pelvic pain",
+         "Multiple possible urgent causes; needs prompt assessment",
+         "Go to ER now"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher",
+         "Possible urinary tract or systemic infection",
+         "Call clinic same day (Go to ER if shaking chills or feeling very ill)"],
+        ["Mild lightheadedness when standing (without fainting)",
+         "May be a tamsulosin (Flomax) side effect; rise slowly and review dose",
+         "Call clinic same day"],
+        ["New mild blood in urine or stool, or new one-sided leg swelling",
+         "Needs same-day evaluation for irritation, infection, or blood clot (DVT)",
+         "Call clinic same day"],
+        ["Uncontrolled pain, repeated vomiting, worsening diarrhea, or no bowel movement 3+ days",
+         "Medication adjustment or evaluation available",
+         "Call clinic same day"],
     ]
     rf_table = Table(
         [[Paragraph("Symptom", ST["red_flag_header"]),
-          Paragraph("Why It Matters", ST["red_flag_header"])]] +
-        [[Paragraph(s, ST["table_cell_bold"]), Paragraph(w, ST["table_cell"])]
-         for s, w in red_flags],
-        colWidths=[2.5*inch, 4.2*inch],
+          Paragraph("Why It Matters", ST["red_flag_header"]),
+          Paragraph("Action", ST["red_flag_header"])]] +
+        [[Paragraph(s, ST["table_cell_bold"]),
+          Paragraph(w, ST["table_cell"]),
+          Paragraph(a, ST["table_cell_bold"])]
+         for s, w, a in red_flags],
+        colWidths=[1.95*inch, 2.85*inch, 1.9*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -747,24 +790,25 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(callout("Treatment is not the end of your care. Ongoing monitoring and prevention are critical."))
 
     story.append(sub("PSA Monitoring"))
-    story.append(body("PSA blood tests track treatment success. Your oncologist will determine the monitoring schedule "
-                      "(typically every 3\u20136 months for first 2 years, then annually)."))
+    story.append(body("PSA usually falls slowly after radiation because the prostate is still in the body. It may "
+                      "briefly rise and then fall again; this is called a PSA bounce and does not always mean the "
+                      "cancer is back. Hormone-treatment recovery can also change PSA. Your care team will look at "
+                      "the pattern over time and choose a follow-up schedule based on your cancer risk, treatment, "
+                      "health, and results. One higher PSA is usually not enough to diagnose a return of cancer."))
 
     story.append(sub("Urinary Function"))
-    story.append(body("<b>Most men return to baseline urinary function within 3\u201312 months.</b> "
-                      "If chronic urinary symptoms persist (rare), talk to your team. Physical therapy may help."))
+    story.append(body("Some urinary symptoms improve over weeks to months, while others can last or return later. "
+                      "Tell your care team about ongoing or worsening symptoms. Physical therapy may help."))
 
     story.append(sub("Erectile Function"))
     story.append(body("Continue PDE5 inhibitors as needed for ED symptoms. "
-                      "Work with urology if medications don\u2019t work. Earlier intervention = better outcomes."))
+                      "Work with urology if medications don\u2019t work."))
 
     story.append(sub("Bowel Function"))
-    story.append(body("Chronic radiation proctitis is rare (<5% with modern IMRT). If rectal bleeding persists "
-                      "beyond 3 months post-RT, report it for evaluation (may need endoscopy)."))
+    story.append(body("Tell your care team about new or ongoing rectal bleeding so they can decide what evaluation "
+                      "you need."))
 
     story.append(sub("Bone Health (if on ADT)"))
-    story.append(bullet("<b>DEXA scans:</b> Every 1\u20132 years"))
-    story.append(bullet("<b>Continue calcium + vitamin D supplementation</b>"))
     story.append(bullet("<b>Weight-bearing and resistance exercise:</b> Lifelong"))
     story.append(spacer(4))
 
@@ -778,80 +822,51 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── RECOMMENDED PRODUCTS ───────────────────────────────────
     story.append(section("Recommended Products"))
-    story.append(body("Below are commonly recommended products for managing side effects. "
-                      "These are suggestions, not endorsements — equivalent brands work fine."))
-    story.append(spacer(4))
-
-    products = [
-        ["Urinary", "Flomax (Tamsulosin)",           "Rx",    "Prescribed by oncologist"],
-        ["Urinary", "AZO Bladder Control",           "~$15",  "OTC, reduce urgency"],
-        ["Urinary", "Depends / Pads",                "~$12",  "OTC, containment"],
-        ["Bowel", "Imodium (Loperamide)",            "~$10",  "OTC, reduces diarrhea"],
-        ["Bowel", "Tucks Pads (witch hazel)",        "~$8",   "OTC, hemorrhoid relief"],
-        ["Sexual Health", "Sildenafil (generic)",    "~$15\u201350",  "GoodRx pricing, per pill"],
-        ["Sexual Health", "Tadalafil (generic)",     "~$20\u201360",  "GoodRx pricing, per pill"],
-        ["Sexual Health", "Vacuum device",           "~$100\u2013300", "FDA-approved, no drug interactions"],
-        ["ADT Support", "Cooling towels",            "~$10\u201315",  "For hot flashes"],
-        ["ADT Support", "Resistance bands",          "~$15",  "For home exercise"],
-        ["Nutrition", "Ensure Max Protein",          "~$28/12pk", "30g protein, 150 cal"],
-        ["Nutrition", "Calcium + Vitamin D",         "~$10",  "Daily supplement on ADT"],
-        ["Skin", "Aquaphor",                         "~$12",  "Gentle moisturizer"],
-    ]
-    prod_table = Table(
-        [[Paragraph("Category", ST["table_header"]),
-          Paragraph("Product", ST["table_header"]),
-          Paragraph("Cost", ST["table_header"]),
-          Paragraph("Notes", ST["table_header"])]] +
-        [[Paragraph(cat, ST["table_cell_bold"]),
-          Paragraph(prod, ST["table_cell"]),
-          Paragraph(cost, ST["table_cell"]),
-          Paragraph(note, ST["table_cell"])]
-         for cat, prod, cost, note in products],
-        colWidths=[0.9*inch, 2.1*inch, 1.1*inch, 2.6*inch],
-        repeatRows=1,
-    )
-    prod_table.setStyle(TableStyle([
-        ("BACKGROUND",  (0, 0), (-1, 0), TEAL),
-        ("TEXTCOLOR",   (0, 0), (-1, 0), WHITE),
-        ("GRID",        (0, 0), (-1, -1), 0.5, HexColor("#CCCCCC")),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, TEAL_LIGHT]),
-        ("VALIGN",      (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING",(0, 0), (-1, -1), 8),
-        ("TOPPADDING",  (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING",(0, 0),(-1, -1), 5),
-    ]))
-    story.append(prod_table)
-    story.append(spacer(6))
-    story.append(callout("<b>Prescriptions</b> (Flomax, antidiarrheal, pain medications) will be provided by your care team. "
-                         "<b>Sexual health medications</b> (sildenafil, tadalafil) can be obtained via GoodRx or insurance."))
+    story.append(body("Options to discuss with your care team. Ask which medicines, devices, skin products, "
+                      "nutrition products, or supplements are safe for you. Over-the-counter does not mean "
+                      "proven or risk-free. Prices and insurance coverage change, and this guide does not "
+                      "recommend a brand or tell you to start a prescription medicine on your own."))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _hdr = " \u2014 ".join(p for p in [esc(cfg["institution"]), esc(cfg["specialty"])] if p)
+    if _hdr:
+        story.append(sub(_hdr))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
-    story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
-    story.append(spacer(10))
+    story.append(sub("Phone &amp; Emergency"))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc(cfg['phone'])}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
+    story.append(spacer(6))
     story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
+    story.append(body("For thoughts of self-harm or a mental health crisis, call or text <b>988</b> (Suicide &amp; Crisis Lifeline), or call <b>911</b> if in immediate danger."))
 
     story.append(spacer(30))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    _loc = " \u2014 ".join(p for p in [esc(cfg["institution"]), esc(cfg["locations"])] if p)
+    _close_lines = [p for p in [
+        f"<b>{esc(cfg['doctor_name'])}</b>" if cfg.get("doctor_name") else "",
+        esc(cfg["specialty"]) if cfg.get("specialty") else "",
+        _loc,
+        f"Document Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}",
+    ] if p]
+    story.append(Paragraph("<br/>".join(_close_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("prostate")))
 
     # ── BUILD ───────────────────────────────────────────────
     doc = SimpleDocTemplate(

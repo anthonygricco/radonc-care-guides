@@ -8,17 +8,23 @@ from __future__ import annotations
 
 import sys
 import os
-from datetime import datetime
+from xml.sax.saxutils import escape as xml_escape
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
-from reportlab.lib.colors import HexColor, white, black
+from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
+    PageBreak, HRFlowable
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
+
+
+def esc(val) -> str:
+    return xml_escape(str(val or ""))
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -44,11 +50,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -247,41 +253,53 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph("Supportive Care Guide", ST["cover_sub"]))
     story.append(spacer(30))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" — {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    _cover_inst = esc(cfg.get("institution", ""))
+    _cover_locs = esc(cfg.get("locations", ""))
+    if _cover_inst or _cover_locs:
+        _inst_line = f"{_cover_inst} \u2014 {_cover_locs}" if (_cover_inst and _cover_locs) else (_cover_inst or _cover_locs)
+        story.append(Paragraph(_inst_line, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based protocols from NCCN, ASTRO, and clinical practice guidelines",
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
+    story.append(Paragraph("Patient guidance informed by current skin-cancer and radiation-dermatitis "
+                           "recommendations. Evidence reviewed December 2026. Radiation-dermatitis sources "
+                           "include MASCC and ONS.",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── WELCOME ─────────────────────────────────────────────
     story.append(section("Welcome"))
     opening = ("You have been diagnosed with skin cancer and your radiation oncology team has "
-               "recommended radiotherapy. Skin cancer radiation is typically <b>short and highly effective</b>, "
-               "with excellent cosmetic outcomes in most cases.")
+               "recommended radiotherapy. Skin cancer radiation is <b>often effective</b>, though "
+               "course length, side effects, and cosmetic results depend on your cancer type, size, and location.")
     story.append(body(opening))
-    story.append(body("This guide contains evidence-based protocols to protect your skin, manage side effects, "
-                      "and optimize healing. <b>Read it. Follow it. Ask questions.</b>"))
+    story.append(body("This guide contains protocols informed by guidelines to protect your skin, manage side effects, "
+                      "and support healing. <b>Read it. Follow it. Ask questions.</b>"))
     story.append(spacer(6))
 
     story.append(sub("About Your Treatment"))
     story.append(bullet("Skin cancer RT is often chosen when surgery is not ideal (location, size, "
                         "cosmesis, patient health status)"))
-    story.append(bullet("Treatment is typically <b>SHORT</b>: 2\u20136 weeks depending on technique"))
+    story.append(bullet("Your radiation course may be a few treatments or several weeks. The schedule and "
+                        "side effects depend on the cancer type, body area, nearby organs, and whether lymph "
+                        "nodes are treated. Most short-term effects improve after treatment, but color, texture, "
+                        "small blood vessels, firmness, thinning, swelling, or hair loss can last. Hair may grow "
+                        "back, grow back thinner, or not grow back. Healing and appearance may keep changing "
+                        "for a year or longer."))
     story.append(bullet("Common types treated: basal cell carcinoma (BCC), squamous cell carcinoma (SCC), "
                         "Merkel cell carcinoma"))
     story.append(bullet("Electron beam or superficial RT for most skin cancers"))
-    story.append(bullet("Side effects are <b>LOCAL</b> (limited to treatment area) and temporary"))
     story.append(spacer(4))
 
-    story.append(sub("Treatment Timeline"))
+    story.append(sub("Treatment Timeline (Typical Multi-Week Course \u2014 Shorter Plans Peak Earlier)"))
     timeline_data = [
         ["Setup",      "Week 1",          "Minimal redness. Start skin care routines."],
         ["Ramp Up",    "Weeks 2\u20134",   "Darkening, dryness, peeling, itching."],
@@ -300,15 +318,17 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     rules = [
         ("1. The Treatment Area Will Get Worse Before It Gets Better",
-         "Expect redness, peeling, and even blistering. This is the treatment working, not a problem. "
-         "The area will look worst at the END of treatment and for 1\u20132 weeks after. This is normal."),
-        ("2. Keep It Clean, Keep It Moist",
-         "Gentle washing and moisturizing prevent infection and speed healing. Dry skin = slower healing."),
+         "Skin changes are common during treatment and may peak near the end or in the first weeks afterward. "
+         "A stronger reaction does not mean the treatment is working better. Tell your care team about blisters, "
+         "open or wet skin, bleeding, drainage, bad smell, spreading warmth, or worsening pain."),
+        ("2. Keep Closed Skin Clean and Moisturized",
+         "Gentle washing and moisturizing closed skin as your team directs helps comfort and healing. "
+         "Ask your team before putting anything on open or wet skin."),
         ("3. Protect From Sun Permanently",
-         "Treated skin is <b>permanently sun-sensitive</b>. SPF 50+ for life, or cover with clothing."),
+         "Protect exposed skin from ultraviolet light after it heals. Use shade, clothing, and broad-spectrum "
+         "sunscreen with SPF 30 or higher."),
         ("4. Patience During Healing",
-         "Full cosmetic healing takes 2\u20136 months. Some treated areas heal beautifully; "
-         "others may have subtle permanent color change or texture difference."),
+         "Healing and appearance may keep changing for a year or longer. Some changes may last."),
     ]
     for title, txt in rules:
         story.append(Paragraph(title, ST["golden_rule"]))
@@ -319,7 +339,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(section("Section 1 — Skin Care During Treatment (THE KEY SECTION)"))
 
     story.append(sub("What Your Skin Will Look Like"))
-    story.append(bullet("<b>Weeks 1\u20132:</b> Mild redness (like sunburn). Mild warmth. No pain."))
+    story.append(bullet("Skin reactions do not always look red. The area may look pink, red, purple, gray, "
+                        "lighter, or darker than your usual skin tone. Also watch for warmth, tenderness, "
+                        "swelling, tightness, itching, dryness, peeling, or a change in texture. Open, wet, "
+                        "or weeping skin is sometimes called moist desquamation."))
     story.append(bullet("<b>Weeks 2\u20134:</b> Darkening, dryness, peeling, itching intensify."))
     story.append(bullet("<b>Weeks 4\u20136:</b> Possible blistering, moist desquamation (raw, weeping skin), "
                         "crusting. Looks like a severe burn."))
@@ -334,10 +357,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(2))
 
     story.append(bold("Moisturize:"))
-    story.append(bullet("Apply 2\u20133 times daily. Recommended: <b>Aquaphor, Eucerin, CeraVe</b>, "
-                        "or prescribed cream"))
-    story.append(bullet("OK to apply before treatment (old \u201cnothing before RT\u201d rule is outdated)"))
-    story.append(bullet("Petroleum-based products are BEST for healing"))
+    story.append(bullet("For closed skin, use a plain, fragrance-free cream or ointment recommended by your "
+                        "team. No single brand "
+                        "is best for everyone. A thin layer is usually fine before treatment, but ask your care "
+                        "team about thick ointment or a dressing. Your team may prescribe a steroid cream while "
+                        "the skin is closed. Do not put regular moisturizer or steroid cream on open or wet skin "
+                        "unless your care team tells you to."))
     story.append(spacer(2))
 
     story.append(bold("Avoid:"))
@@ -347,29 +372,27 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Adhesive bandages on treated skin"))
     story.append(spacer(2))
 
-    story.append(bold("Shaving & Clothing:"))
+    story.append(bold("Shaving &amp; Clothing:"))
     story.append(bullet("Shaving: Electric razor only near treatment area"))
     story.append(bullet("Clothing: Loose, soft fabrics over treated area. Avoid friction."))
     story.append(spacer(6))
 
     story.append(sub("When Skin Breaks Down (Moist Desquamation)"))
-    story.append(body("This is common and expected, especially with longer courses or high-dose RT. "
-                      "It is <b>not an infection</b> — it is radiation effect."))
-    story.append(bullet("<b>What it looks like:</b> Raw, weeping, blistered skin (like a severe burn)"))
-    story.append(bullet("<b>What to do:</b> Tell your nurse immediately. Keep the area <b>MOIST</b> "
-                        "(dry = slower healing)"))
+    story.append(body("Skin changes are common side effects of radiation, but a stronger reaction does not mean "
+                      "the treatment is working better. Open or wet skin can become infected. Show your care team "
+                      "any blister, open or wet area, bleeding, bad smell, drainage, spreading warmth, or worsening "
+                      "pain. Ask your care team how to clean and cover the area."))
     story.append(spacer(2))
 
-    story.append(bold("Prescribed wound care (if needed):"))
-    story.append(bullet("Silver sulfadiazine cream: Apply thin layer 1\u20132x daily"))
-    story.append(bullet("Xeroform gauze or non-adherent dressings for weeping areas"))
-    story.append(bullet("Hydrogel dressings for comfort and moisture retention"))
-    story.append(bullet("Mepilex foam for advanced wound care"))
+    story.append(body("If the skin opens or weeps, call your radiation team. Gently clean it as directed and use "
+                      "only the dressing or cream your care team chooses for you. Do not start silver cream, "
+                      "antibiotic cream, a numbing cream, or a dressing on your own. Ask your care team. Silver "
+                      "sulfadiazine is a clinician-chosen option for a specific reason; it is not routine for "
+                      "everyone."))
     story.append(spacer(2))
 
     story.append(bold("Do NOT use:"))
     story.append(bullet("Hydrogen peroxide, alcohol, or iodine on the wound"))
-    story.append(bullet("Adhesive bandages"))
     story.append(spacer(2))
 
     story.append(bold("When to call your nurse:"))
@@ -379,7 +402,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(6))
 
     # ── SECTION 2: COSMETIC & HEALING TIMELINE ───────────────
-    story.append(section("Section 2 — Cosmetic Outcomes & Healing Timeline"))
+    story.append(section("Section 2 — Cosmetic Outcomes &amp; Healing Timeline"))
     story.append(body("Patients understandably worry about appearance. Here are realistic expectations."))
     story.append(spacer(2))
 
@@ -400,50 +423,41 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Factors Affecting Cosmesis"))
     story.append(bullet("<b>Location:</b> Nose, ear, eyelid, and lip heal differently than flat areas"))
-    story.append(bullet("<b>Skin tone:</b> Darker skin may have more hyperpigmentation post-RT"))
-    story.append(bullet("<b>Treatment dose & technique:</b> Higher doses may leave more visible scars"))
-    story.append(bullet("<b>Patient age & healing:</b> Younger patients typically heal faster"))
+    story.append(bullet("<b>Treatment dose &amp; technique:</b> Higher doses may leave more visible scars"))
+    story.append(bullet("<b>Patient age &amp; healing:</b> Younger patients typically heal faster"))
     story.append(spacer(4))
 
     story.append(sub("Long-Term Skin Changes"))
     story.append(body("Treated skin may be <b>permanently:</b>"))
     story.append(bullet("Thinner and more fragile"))
-    story.append(bullet("Sun-sensitive (requires SPF 50+ forever)"))
+    story.append(bullet("Sun-sensitive (needs sun protection for life; see Section 4)"))
     story.append(bullet("Slightly different color or texture (usually subtle, often acceptable)"))
     story.append(spacer(6))
 
     # ── SECTION 3: PAIN MANAGEMENT ─────────────────────────────
     story.append(section("Section 3 — Pain Management"))
     story.append(body("Pain from skin cancer RT is usually <b>MILD</b> — much less painful than other sites. "
-                      "Most patients manage with over-the-counter medications."))
+                      "Many patients manage with gentle skin care or medicines approved by their care team."))
     story.append(spacer(2))
 
-    story.append(sub("Pain Ladder"))
-    pain_data = [
-        ["Mild",       "Tylenol (acetaminophen) 500\u2013"
-                       "1000 mg every 6 hours"],
-        ["Moderate",   "Topical lidocaine cream if prescribed for sensitive areas (lip, nose, eyelid)"],
-        ["Severe\n(rare)", "Call us. Stronger options available."],
-    ]
-    story.append(table_simple(
-        ["Level", "Treatment"],
-        pain_data,
-        col_widths=[1.5*inch, 5.2*inch],
-    ))
-    story.append(spacer(4))
-
-    story.append(bold("Important:"))
-    story.append(bullet("<b>Avoid aspirin/ibuprofen</b> unless approved — can increase bleeding in healing tissue"))
-    story.append(bullet("Pain meds OK to take before treatment if you anticipate discomfort"))
+    story.append(sub("Pain Medicine Safety"))
+    story.append(body("Ask your care team which pain medicine is safe with your health conditions and other "
+                      "medicines. Do not stop prescribed aspirin or a blood thinner unless the prescriber tells "
+                      "you to. If your team recommends acetaminophen, check every medicine label for acetaminophen "
+                      "or APAP and ask your care team how to take it. Use lidocaine only when prescribed and only "
+                      "on the exact area your team approved. Keep it away from the eye and do not spread it over "
+                      "a large open or weeping area."))
     story.append(spacer(6))
 
     # ── SECTION 4: SUN PROTECTION ──────────────────────────────
     story.append(section("Section 4 — Sun Protection (CRITICAL — Lifelong)"))
-    story.append(body("Treated skin is <b>PERMANENTLY more sensitive to UV damage</b>. This is non-negotiable."))
+    story.append(body("Protect all exposed skin from ultraviolet light with shade, clothing, and broad-spectrum "
+                      "sunscreen with SPF 30 or higher after the skin has healed. SPF 50 is also reasonable. Do "
+                      "not rub sunscreen on open or weeping skin; cover the area and ask your care team how to "
+                      "protect it until it heals."))
     story.append(spacer(2))
 
     story.append(bold("Daily sun protection:"))
-    story.append(bullet("<b>SPF 50+ sunscreen</b> on treated area every day, even in winter, even on cloudy days"))
     story.append(bullet("Reapply every 2 hours if outdoors"))
     story.append(bullet("Wide-brim hat if face/scalp treated"))
     story.append(bullet("UV-protective clothing for body sites"))
@@ -452,8 +466,13 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(bold("Your recurrence risk:"))
     story.append(body("You have already had skin cancer once. <b>Your risk of a SECOND skin cancer is high.</b> "
-                      "Annual full-body skin exams for life. For patients with advanced squamous cell carcinoma (cSCC), newer immunotherapy options such as cemiplimab may be available. Ask your oncologist if this applies to you. Watch for new growths, non-healing sores, "
-                      "or changes in existing moles."))
+                      "For a narrow high-risk group of patients with <b>cutaneous squamous cell carcinoma (cSCC)</b>, "
+                      "adjuvant cemiplimab (Libtayo) may be an option after surgery and radiation \u2014 ask your "
+                      "oncology team if this applies to you. If you receive cemiplimab, immune reactions can rarely "
+                      "affect the heart, muscles, or nerves at the same time (myocarditis-myositis-myasthenia overlap): "
+                      "<b>call 911 or seek emergency care right away</b> for chest pain, trouble breathing, sudden "
+                      "severe muscle weakness, drooping eyelids, or double vision. Watch for new growths, non-healing "
+                      "sores, or changes in existing moles."))
     story.append(spacer(6))
 
     # ── SECTION 5: SPECIAL CONSIDERATIONS BY LOCATION ──────────
@@ -461,14 +480,14 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     locations = [
         ("Face",
-         "Eye protection shields during treatment. Tear duct irritation possible. Nasolabial fold "
-         "reactions common. Keep area very moist. May need extra padding."),
+         "Eye shields may be used during treatment. Tear duct irritation possible. Nasolabial fold "
+         "reactions common. Ask your team how to care for and moisturize the area. May need extra padding."),
         ("Ear",
          "Cartilage can be sensitive. Avoid sleeping on treated ear. Custom bolus material may help. "
          "Healing typically very good cosmetically."),
         ("Scalp",
-         "Hair loss in treatment field is common (usually regrows). Gentle shampoo. Use mild soap only. "
-         "Avoid harsh products or heat styling."),
+         "Hair loss in the treatment field is common. Hair may grow back, grow back thinner, or not grow back. "
+         "Gentle shampoo. Use mild soap only. Avoid harsh products or heat styling."),
         ("Nose",
          "Inside of nostril may be irritated. Saline nasal spray helps. Crusting is normal. "
          "Do not pick or blow hard."),
@@ -476,11 +495,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
          "Avoid spicy, acidic foods, and very hot foods. Use lip balm (Aquaphor). Swelling is temporary "
          "and usually resolves."),
         ("Hands/Feet",
-         "May affect grip or walking temporarily. Loose gloves/socks help. Skin is thinner here so "
-         "extra care needed."),
+         "For hands or feet, pressure, rubbing, gripping, and walking can make a reaction more painful or limit "
+         "daily tasks. Tell your team early if this happens."),
         ("Eyelid",
-         "Ophthalmology involvement. Eye drops for dryness. Shield during treatment mandatory. "
-         "Eyelid healing can take longer. Your team may use a special protective shield during treatment to help protect the eye."),
+         "Treatment near the eye may require an eye specialist and special shielding, but the exact plan depends "
+         "on the tumor and treatment method. Call the same day for mild eye pain, new light sensitivity, or any change "
+         "in vision (go to the ER now for sudden vision loss or severe eye pain)."),
     ]
     for loc, txt in locations:
         story.append(Paragraph(f"<b>{loc}:</b> {txt}", ST["body"]))
@@ -488,7 +508,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     # ── SECTION 6: DAILY LIFE & FATIGUE ────────────────────────
-    story.append(section("Section 6 — Daily Life & Fatigue"))
+    story.append(section("Section 6 — Daily Life &amp; Fatigue"))
     story.append(body("Fatigue from skin cancer RT is usually <b>MINIMAL</b> — much less than other radiation sites. "
                       "Most patients continue normal daily activities during treatment."))
     story.append(spacer(2))
@@ -510,7 +530,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("If Anxious About Appearance"))
     story.append(bullet("Ask to see photos of other patients' healing process"))
-    story.append(bullet("Cosmetic outcome is usually very good — the area looks worst at the END of treatment"))
+    story.append(bullet("Cosmetic outcome is often good — the area typically looks worst near the end of treatment or in the 1\u20132 weeks afterward"))
     story.append(bullet("Healing continues for months — patience pays off"))
     story.append(spacer(2))
 
@@ -520,32 +540,63 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Ask your team about support groups or counseling"))
     story.append(spacer(2))
 
-    story.append(bold("You are NOT radioactive. It is safe to be close to family, partners, children, "
-                       "and pets throughout your treatment."))
+    story.append(sub("You Are Not Radioactive"))
+    story.append(body("External-beam, electron, and superficial radiation do not make you radioactive. You may "
+                       "safely be around other people and pets after treatment. If your treatment uses a radioactive "
+                       "source placed on or near the skin, your team will give you separate safety instructions."))
     story.append(spacer(6))
 
     # ── RED FLAGS (PageBreak before) ─────────────────────────────
     story.append(PageBreak())
     story.append(section("Red Flags: When to Call Us"))
-    story.append(bold("Call us immediately if you experience any of the following:"))
+    _rf_phone = esc(cfg["phone"]) if cfg.get("phone") else "___________________________"
+    story.append(bold("Call 911 or seek emergency care now for trouble breathing, chest pain, rapidly increasing "
+                      "swelling of the face or mouth, fainting, confusion, heavy bleeding that does not stop, "
+                      "sudden loss of vision, severe eye pain, or (if on immunotherapy such as cemiplimab) "
+                      "sudden severe muscle weakness, drooping eyelids, or double vision. Call our clinic the "
+                      "same day for a fever of 100.4\u00b0F (38.0\u00b0C) or higher, signs of infection, or "
+                      "worsening skin breakdown. The Action column tells you which. "
+                      f"Radiation oncology phone: {_rf_phone}."))
     story.append(spacer(4))
 
     red_flags = [
-        ["Increasing pain with spreading redness/warmth", "Possible infection"],
-        ["Fever over 100.4\u00b0F",                         "Infection"],
-        ["Foul-smelling drainage from treatment area",   "Infection"],
-        ["Bleeding that doesn\u2019t stop with gentle pressure", "Needs evaluation"],
-        ["Eye pain or vision changes (if face treated)", "URGENT — ophthalmology needed"],
-        ["Rapid swelling of treated area",               "Possible reaction or infection"],
-        ["New lump near treatment area",                 "Needs evaluation"],
-        ["Black or necrotic tissue",                     "Needs wound care evaluation"],
+        ["Trouble breathing, chest pain, fainting, confusion, or rapidly swelling face/mouth",
+         "Life-threatening airway, heart, or allergic emergency",
+         "Call 911"],
+        ["Sudden severe muscle weakness, drooping eyelids, or double vision (if on cemiplimab)",
+         "Possible immune myocarditis-myositis-myasthenia overlap",
+         "Call 911 / Go to ER now"],
+        ["Sudden vision loss or severe eye pain",
+         "Urgent risk to eyesight",
+         "Go to ER now"],
+        ["Heavy bleeding that does not stop with gentle firm pressure",
+         "Risk of significant blood loss",
+         "Call 911 / Go to ER now"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher",
+         "May indicate skin or systemic infection (go to ER if on systemic therapy with possible neutropenia or chills)",
+         "Call clinic same day (Go to ER if chills or very ill)"],
+        ["Spreading warmth/redness, pus-like drainage, bad smell, or black/dead-looking tissue",
+         "Possible wound infection or tissue breakdown",
+         "Call clinic same day"],
+        ["Quickly worsening pain, or an open area getting larger",
+         "Needs prompt wound-care and pain evaluation",
+         "Call clinic same day"],
+        ["Mild eye pain, new light sensitivity, or vision change (near-eye treatment)",
+         "Needs prompt eye and radiation oncology review",
+         "Call clinic same day"],
+        ["New lump, growth, thickening, or sore that does not heal",
+         "Needs prompt clinical evaluation",
+         "Call clinic for prompt visit"],
     ]
     rf_table = Table(
         [[Paragraph("Symptom", ST["red_flag_header"]),
-          Paragraph("Why It Matters", ST["red_flag_header"])]] +
-        [[Paragraph(s, ST["table_cell_bold"]), Paragraph(w, ST["table_cell"])]
-         for s, w in red_flags],
-        colWidths=[2.8*inch, 3.9*inch],
+          Paragraph("Why It Matters", ST["red_flag_header"]),
+          Paragraph("Action", ST["red_flag_header"])]] +
+        [[Paragraph(s, ST["table_cell_bold"]),
+          Paragraph(w, ST["table_cell"]),
+          Paragraph(a, ST["table_cell_bold"])]
+         for s, w, a in red_flags],
+        colWidths=[1.85*inch, 2.85*inch, 2.0*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -567,8 +618,15 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(callout("Treatment ending is not the end of your care. These are lifelong considerations."))
 
     story.append(sub("Skin Surveillance"))
-    story.append(body("<b>Annual full-body skin exams for life.</b> Follow-up frequency depends on your cancer type. For BCC: every 6-12 months for 5 years, then at least annually for life. For SCC: every 3-12 months for 2 years, every 6-12 months for the next 3 years, then annually. You are at higher risk for second "
-                      "skin cancers. Watch treated area for:"))
+    story.append(body("<b>Annual full-body skin exams for life.</b> Follow-up frequency depends on your cancer type "
+                      "and risk level. For BCC: every 6\u201312 months for 5 years, then at least annually for life. "
+                      "For SCC: lower-risk SCC is typically seen every 3\u201312 months for 2 years, every 6\u201312 months "
+                      "for the next 3 years, then annually; high-risk SCC (common in patients needing radiation) "
+                      "typically requires closer follow-up (often every 3\u20136 months for the first 2 years, or more "
+                      "often if lymph nodes were involved) \u2014 your dermatology and oncology team will set your exact "
+                      "visit schedule. For Merkel cell carcinoma (MCC): skin and lymph-node exams every 3\u20136 months "
+                      "for 3 years, then every 6\u201312 months. You are at higher risk for second skin cancers. "
+                      "Watch the treated area for:"))
     story.append(bullet("Any new growth or thickening"))
     story.append(bullet("Non-healing sore or ulcer"))
     story.append(bullet("New lump or nodule near the treatment area"))
@@ -576,7 +634,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(2))
 
     story.append(sub("Permanent Sun Protection"))
-    story.append(body("High-SPF sunscreen (SPF 50+) on treated area for life. This is one of the most important things you can do for your skin."))
+    story.append(body("Keep using the sun-protection steps in Section 4 after the area heals."))
     story.append(spacer(2))
 
     story.append(sub("Rare Late Effects"))
@@ -587,93 +645,57 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── RECOMMENDED PRODUCTS ───────────────────────────────
     story.append(section("Recommended Products"))
-    story.append(body("Below are commonly recommended products. These are suggestions, not endorsements — "
-                      "equivalent brands work fine."))
-    story.append(spacer(4))
-
-    products = [
-        ["Skin Care", "Aquaphor Healing Ointment",       "~$12",
-         "amazon.com/s?k=Aquaphor+Healing+Ointment"],
-        ["Skin Care", "Eucerin Original (lighter option)", "~$10",
-         "amazon.com/s?k=Eucerin+Original+Healing+Cream"],
-        ["Skin Care", "CeraVe Moisturizing Cream",       "~$12",
-         "amazon.com/s?k=CeraVe+Moisturizing+Cream"],
-        ["Wound Care", "Silver sulfadiazine (Rx)",       "Rx",
-         "prescribed by doctor"],
-        ["Wound Care", "Xeroform gauze pads",            "~$15",
-         "amazon.com"],
-        ["Wound Care", "Non-adherent pads",              "~$8",
-         "amazon.com"],
-        ["Sun Protection", "SPF 50+ facial sunscreen",   "~$15",
-         "amazon.com"],
-        ["Sun Protection", "Wide-brim hat",              "~$20",
-         "amazon.com"],
-        ["Sun Protection", "UV-protective clothing",     "~$30\u2013100",
-         "REI, Amazon, specialty outdoor"],
-        ["Pain", "Tylenol Extra Strength",               "~$8",
-         "amazon.com"],
-        ["Lip Care", "Aquaphor Lip Repair",              "~$5",
-         "amazon.com"],
-        ["Scalp", "Baby shampoo (gentle)",               "~$5",
-         "amazon.com"],
-        ["Scalp", "Silk pillowcase",                     "~$20",
-         "amazon.com"],
-    ]
-    prod_table = Table(
-        [[Paragraph("Category", ST["table_header"]),
-          Paragraph("Product", ST["table_header"]),
-          Paragraph("Cost", ST["table_header"]),
-          Paragraph("Link", ST["table_header"])]] +
-        [[Paragraph(cat, ST["table_cell_bold"]),
-          Paragraph(prod, ST["table_cell"]),
-          Paragraph(cost, ST["table_cell"]),
-          Paragraph(link, ST["table_cell"])]
-         for cat, prod, cost, link in products],
-        colWidths=[0.9*inch, 2.1*inch, 0.7*inch, 2.8*inch],
-        repeatRows=1,
-    )
-    prod_table.setStyle(TableStyle([
-        ("BACKGROUND",  (0, 0), (-1, 0), TEAL),
-        ("TEXTCOLOR",   (0, 0), (-1, 0), WHITE),
-        ("GRID",        (0, 0), (-1, -1), 0.5, HexColor("#CCCCCC")),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, TEAL_LIGHT]),
-        ("VALIGN",      (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING",(0, 0), (-1, -1), 8),
-        ("TOPPADDING",  (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING",(0, 0),(-1, -1), 5),
-    ]))
-    story.append(prod_table)
-    story.append(spacer(6))
-    story.append(callout("Prescription items (Silver sulfadiazine, topical lidocaine) will be sent to your "
-                          "pharmacy by your care team."))
+    story.append(body("Supplies to ask about: a mild fragrance-free cleanser; a plain fragrance-free cream or "
+                      "ointment for closed skin; a nonstick or soft silicone dressing only when recommended; "
+                      "prescribed nasal or lip care when needed; and broad-spectrum sunscreen for healed skin. "
+                      "Products and prices change. No brand, store, or prescription product is required unless "
+                      "your care team chooses it for you."))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _hdr_inst = esc(cfg.get("institution", ""))
+    _hdr_spec = esc(cfg.get("specialty", ""))
+    if _hdr_inst or _hdr_spec:
+        _hdr = f"{_hdr_inst} — {_hdr_spec}" if (_hdr_inst and _hdr_spec) else (_hdr_inst or _hdr_spec)
+        story.append(sub(_hdr))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
     story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc(cfg['phone'])}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
     story.append(spacer(10))
     story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
 
     story.append(spacer(30))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    _c_inst = esc(cfg.get("institution", ""))
+    _c_locs = esc(cfg.get("locations", ""))
+    _loc = f"{_c_inst} \u2014 {_c_locs}" if (_c_inst and _c_locs) else (_c_inst or _c_locs)
+    _closing_lines = []
+    if cfg.get("doctor_name"):
+        _closing_lines.append(f"<b>{esc(cfg['doctor_name'])}</b>")
+    if cfg.get("specialty"):
+        _closing_lines.append(esc(cfg["specialty"]))
+    if _loc:
+        _closing_lines.append(_loc)
+    _closing_lines.append(f"Document Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}")
+    story.append(Paragraph("<br/>".join(_closing_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("skin")))
 
     # ── BUILD ───────────────────────────────────────────────────
     doc = SimpleDocTemplate(

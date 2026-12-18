@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Immunotherapy & Radiation Therapy — Combined Treatment Guide PDF Generator
+Immune Checkpoint Medicines and Radiation — Treatment Guide PDF Generator
 Generates a polished patient guide for combined immunotherapy + radiation therapy.
 Covers checkpoint inhibitors, the abscopal effect, common combinations, irAEs by organ,
 pneumonitis, home management, red flags, and long-term effects.
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sys
 import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -21,6 +22,8 @@ from reportlab.platypus import (
     PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
 )
 from reportlab.pdfgen import canvas as canvasmod
+from xml.sax.saxutils import escape as xml_escape
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -47,11 +50,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -231,7 +234,7 @@ def table_red_flag(header_row, data_rows, col_widths=None):
     all_rows = [
         [Paragraph(c, ST["red_flag_header"]) for c in header_row]
     ] + [
-        [Paragraph(c, ST["table_cell_bold"] if i == 0 else ST["table_cell"])
+        [Paragraph(c, ST["table_cell_bold"] if (i == 0 or i == len(row) - 1) else ST["table_cell"])
          for i, c in enumerate(row)]
         for row in data_rows
     ]
@@ -288,7 +291,7 @@ class PageNumCanvas(canvasmod.Canvas):
         self.setFont("Helvetica", 8)
         self.setFillColor(GRAY_MED)
         self.drawString(MARGIN_L, PAGE_H - MARGIN_T + 18,
-                        "Immunotherapy & Radiation Therapy — Combined Treatment Guide")
+                        "Immune Checkpoint Medicines and Radiation — Treatment Guide")
         self.drawRightString(PAGE_W - MARGIN_R, PAGE_H - MARGIN_T + 18,
                              self.cfg["doctor_name"])
         # footer
@@ -301,26 +304,31 @@ class PageNumCanvas(canvasmod.Canvas):
 # ── Document builder ───────────────────────────────────────────
 def build_guide(output_path: str, cfg: dict | None = None):
     cfg = {**DEFAULTS, **(cfg or {})}
+    esc = lambda k: xml_escape(str(cfg.get(k) or ""))
     story: list = []
 
     # ── COVER PAGE ──────────────────────────────────────────
     story.append(Spacer(1, 1.0 * inch))
-    story.append(Paragraph("Immunotherapy & Radiation Therapy", ST["cover_title"]))
+    story.append(Paragraph("Immune Checkpoint Medicines and Radiation", ST["cover_title"]))
     story.append(spacer(10))
-    story.append(Paragraph("Understanding Your Combined Treatment, Side Effects & Self-Monitoring", ST["cover_sub"]))
+    story.append(Paragraph("Understanding Your Combined Treatment, Side Effects &amp; Self-Monitoring", ST["cover_sub"]))
     story.append(spacer(40))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc('patient_name')}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" — {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc("doctor_name"), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc("specialty"), ST["cover_author"]))
+    _cover_loc = " \u2014 ".join(p for p in [esc("institution"), esc("locations")] if p)
+    if _cover_loc:
+        story.append(Paragraph(_cover_loc, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based guidance from NCCN (v1.2026 ICI toxicity), ASCO (2021 irAE update), PACIFIC, ADRIATIC, KEYNOTE trials, and MSK",
+    story.append(Paragraph(f"Version {esc('version')}  |  {esc('version_date')}", ST["cover_author"]))
+    story.append(Paragraph("Evidence-based guidance from NCCN (v1.2026 checkpoint toxicity), ASCO, ESMO-ESTRO, and landmark clinical trials",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
@@ -339,8 +347,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Two Main Types of Checkpoint Inhibitors"))
     story.append(bullet("<b>PD-1/PD-L1 inhibitors:</b> Pembrolizumab (Keytruda), nivolumab (Opdivo), durvalumab (Imfinzi), "
-                        "atezolizumab (Tecentriq), cemiplimab (Libtayo)"))
-    story.append(bullet("<b>CTLA-4 inhibitors:</b> Ipilimumab (Yervoy) — works earlier in immune activation, tends to have more side effects"))
+                        "atezolizumab (Tecentriq), cemiplimab (Libtayo), dostarlimab (Jemperli)"))
+    story.append(bullet("<b>CTLA-4 inhibitors:</b> Ipilimumab (Yervoy), tremelimumab (Imjudo) \u2014 work earlier in immune activation and tend to have more side effects"))
+    story.append(bullet("<b>How they are given:</b> Most are given by IV infusion, and some are also available as an injection under the skin; the same side-effect precautions apply."))
     story.append(spacer(6))
 
     story.append(callout("<b>Checkpoint inhibitors don't kill cancer directly.</b> They remove the 'invisibility cloak' cancer uses to hide "
@@ -350,8 +359,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 2: RADIATION + IMMUNOTHERAPY SYNERGY ──────────
     story.append(section("Section 2: Why Radiation & Immunotherapy Work Together"))
-    story.append(body("<b>The abscopal effect:</b> Radiation kills cancer in a specific area, but also releases cancer 'fingerprints' "
-                      "(antigens) that prime your immune system to recognize cancer cells EVERYWHERE in your body."))
+    story.append(body("This guide is for checkpoint medicines such as pembrolizumab, nivolumab, durvalumab, "
+                      "atezolizumab, cemiplimab, and ipilimumab. Radiation treats a planned area. Checkpoint medicine "
+                      "helps immune cells attack cancer."))
     story.append(spacer(6))
 
     story.append(sub("How the Combination Works (Step by Step)"))
@@ -360,7 +370,8 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(numbered(3, "Your immune system's 'scout cells' (dendritic cells) pick up these antigens"))
     story.append(numbered(4, "T cells are activated and learn to recognize cancer throughout your body"))
     story.append(numbered(5, "Checkpoint inhibitors prevent cancer from suppressing these newly activated T cells"))
-    story.append(numbered(6, "The combination creates a body-wide anti-cancer immune response"))
+    story.append(numbered(6, "Using both has proven benefit for some cancers and stages. In other settings, the "
+                             "combination is still being studied."))
     story.append(spacer(6))
 
     story.append(body("Radiation can sometimes help the immune system recognize cancer better — almost like an in-situ vaccine — "
@@ -368,8 +379,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "The combination works best when both treatments are given as your oncologist plans."))
     story.append(spacer(6))
 
-    story.append(callout("<b>Combining radiation with immunotherapy is increasingly the standard of care</b> across many cancers. "
-                         "The two treatments amplify each other, leading to better outcomes than either alone."))
+    story.append(callout("Shrinkage of tumors outside the radiation area after radiation is uncommon and cannot be promised."))
     story.append(callout("<b>Important note:</b> The PACIFIC-2 trial tested starting durvalumab concurrently with chemoradiation "
                          "(rather than after) and did not establish benefit. Consolidation after chemoradiation remains the standard "
                          "approach for stage III NSCLC."))
@@ -378,24 +388,50 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 3: COMMON COMBINATIONS ──────────────────────
     story.append(section("Section 3: Common Combinations by Cancer Type"))
-    story.append(body("Different cancers use different checkpoint inhibitors at different times. Here are the most common combinations:"))
-    story.append(spacer(6))
+    story.append(body("Some treatment plans use radiation and checkpoint medicine in the same course or one after the other. "
+                      "The table labels each plan as an established or FDA-approved option, a guideline-supported option, "
+                      "or research or individualized care. This is not a complete list."))
+    story.append(spacer(4))
 
     combo_data = [
-        ["Stage III NSCLC", "Durvalumab (Imfinzi)", "Consolidation after chemoradiotherapy", "PACIFIC: 5-yr OS 42.9% vs 33.4%"],
-        ["Limited SCLC", "Durvalumab (Imfinzi)", "Consolidation after cCRT (no progression)", "ADRIATIC: median OS 55.9 vs 33.4 mo"],
-        ["H&N SCC (PD-L1 CPS≥1)", "Pembrolizumab (Keytruda)", "Before, during, after surgery/RT", "KEYNOTE-689 (1st interim): 36-mo EFS 57.6% vs 46.4% (HR 0.73)"],
-        ["Cervical (III-IVA)", "Pembrolizumab (Keytruda)", "During & after chemoRT", "KEYNOTE-A18: 3-yr OS 82.6% vs 74.8%"],
-        ["Melanoma brain mets", "Ipi + Nivo", "With stereotactic radiosurgery", "Retrospective data: 1-yr LC ~92% vs 64% (no phase III yet)"],
-        ["Muscle-invasive bladder", "Durvalumab + tremelimumab", "With radiotherapy", "IMMUNOPRESERVE (phase II): 2-yr bladder-intact DFS 65%"],
-        ["High-risk skin SCC", "Cemiplimab (Libtayo)", "Adjuvant after surgery + RT (high recurrence risk)", "C-POST: 2-yr DFS 87% vs 64% (FDA approved Oct 2025)"],
+        ["Stage III non-small cell lung cancer", "Durvalumab (Imfinzi)",
+         "Established option after chemoradiation if the cancer has not grown; tumor testing matters"],
+        ["Limited-stage small cell lung cancer", "Durvalumab (Imfinzi)",
+         "Established option after chemoradiation if the cancer has not grown"],
+        ["Selected head and neck cancers", "Pembrolizumab (Keytruda)",
+         "FDA-approved for selected PD-L1-positive cancers before surgery, with radiation after surgery, and then afterward"],
+        ["Selected cervical cancers", "Pembrolizumab (Keytruda)",
+         "Established option during and after chemoradiation"],
+        ["Melanoma brain metastases", "Ipilimumab + nivolumab",
+         "Radiation and checkpoint treatment may both be used; the best timing is individualized"],
+        ["Muscle-invasive bladder cancer", "Durvalumab + tremelimumab",
+         "Phase II research with bladder radiation; not a routine standard"],
+        ["High-risk skin squamous cell cancer", "Cemiplimab (Libtayo)",
+         "FDA-approved after surgery and radiation for selected cancers with a high risk of return"],
+        ["Locally advanced dMMR/MSI-H rectal cancer", "Dostarlimab (Jemperli)",
+         "FDA accelerated approval (Oct 2026) as an immunotherapy-first option for selected biomarker-positive tumors; may allow some patients to avoid chemotherapy, radiation, or surgery with close surveillance"],
     ]
-    story.append(table_simple(
-        ["Cancer Type", "Immunotherapy Drug", "How Combined", "Key Trial Data"],
+    combo_table = table_simple(
+        ["Cancer Type", "Checkpoint Medicine", "When It Is Used"],
         combo_data,
-        col_widths=[1.3*inch, 1.7*inch, 1.9*inch, 1.6*inch],
-    ))
-    story.append(spacer(8))
+        col_widths=[1.65*inch, 1.55*inch, 3.5*inch],
+    )
+    combo_table.setStyle(TableStyle([
+        ("TOPPADDING",    (0, 1), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 1), (-1, -1), 4),
+    ]))
+    story.append(combo_table)
+    story.append(spacer(4))
+
+    story.append(body("For many people with unresectable stage III non-small cell lung cancer, durvalumab may be offered "
+                      "after chemoradiation if the cancer has not grown. Tumor testing matters. Some cancers with specific "
+                      "EGFR changes have a different approved medicine option after chemoradiation. Ask your care team which "
+                      "option fits your cancer."))
+    story.append(callout("<b>Evidence note:</b> Large studies support the established uses above. PACIFIC reported 5-year "
+                         "overall survival of 42.9% with durvalumab versus 33.4% without it. KEYNOTE-689 reported 36-month "
+                         "event-free survival of 57.6% versus 46.4% among all study participants. C-POST reported 2-year "
+                         "disease-free survival of 87% versus 64%. These results describe groups and cannot predict what "
+                         "will happen for one person."))
 
     story.append(callout("<b>Ask your radiation oncologist which combination is being used for YOUR specific cancer</b> and why this "
                          "specific timing was chosen. Every cancer and every patient is different."))
@@ -405,62 +441,33 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # ── SECTION 4: SIDE EFFECTS OVERVIEW ────────────────────
     story.append(section("Section 4: Side Effects — What to Expect"))
     story.append(body("<b>Because immunotherapy activates your immune system broadly,</b> it can cause inflammation in virtually any organ. "
-                      "These are called <b>immune-related adverse events (irAEs)</b>. The good news: most are manageable when caught early."))
+                      "These are called <b>immune side effects</b>. Most are manageable when caught early."))
     story.append(spacer(6))
 
-    story.append(sub("The Numbers"))
-    story.append(bullet("Immune side effects of some kind are common; severity depends on the specific drugs used"))
-    story.append(bullet("Severe events (Grade 3-4) are less common with single-agent PD-1/PD-L1 inhibitors"))
-    story.append(bullet("Higher rates with combination IO (ipilimumab + nivolumab) or CTLA-4-containing regimens"))
-    story.append(bullet("Most irAEs appear within 3-6 months, but can occur at ANY time — even months after stopping treatment"))
-    story.append(spacer(6))
-
-    story.append(sub("By Organ System"))
-    organ_data = [
-        ["Thyroid", "Hypo/hyperthyroidism", "32-40%", "4-10 weeks"],
-        ["Skin", "Rash, itching, vitiligo", "20-30%", "2-6 weeks"],
-        ["Gastrointestinal", "Diarrhea, colitis", "10-30%", "6-12 weeks"],
-        ["Lung", "Pneumonitis (see Section 5)", "10-20%", "2-6 months"],
-        ["Liver", "Hepatitis", "5-10%", "6-14 weeks"],
-        ["Kidney", "Nephritis", "10-15%", "Variable"],
-        ["Endocrine", "Adrenal insufficiency, pituitary", "5-10%", "Variable"],
-        ["Heart", "Myocarditis", "1-5%", "2-8 weeks"],
-        ["Nervous system", "Neuropathy, encephalitis", "1-5%", "Variable"],
-    ]
-    story.append(table_green(
-        ["Organ System", "Common Side Effect", "Prevalence", "Typical Onset"],
-        organ_data,
-        col_widths=[1.4*inch, 2.0*inch, 1.2*inch, 1.4*inch],
-    ))
+    story.append(sub("What to Know"))
+    story.append(body("Immune side effects can affect almost any organ and can start during treatment or after it ends. "
+                      "Your risk and timing depend on the exact medicine, drug combination, cancer, radiation area, and prior "
+                      "treatment. Most people do not develop a severe immune side effect, but rare problems can become serious "
+                      "quickly. Ask your care team about your personal risk and report new symptoms early."))
 
     story.append(PageBreak())
 
     # ── SECTION 5: PNEUMONITIS ──────────────────────────────
     story.append(section("Section 5: Pneumonitis — The Critical Side Effect"))
-    story.append(body("<b>This is THE most important side effect to understand when combining radiation and immunotherapy,</b> "
-                      "especially for lung and chest cancers. Both radiation AND immunotherapy can cause lung inflammation. When combined, "
-                      "the risk is additive."))
-    story.append(spacer(6))
-
-    story.append(sub("How to Tell Them Apart"))
-    pn_data = [
-        ["Onset", "1-3 months post-RT", "Unpredictable, any time"],
-        ["Location on imaging", "Confined to radiation field, sharp borders", "Bilateral, multiple lobes, blurry borders"],
-        ["Severity range", "Usually mild-moderate", "Can be severe"],
-        ["Primary treatment", "Steroids, observation", "Hold IO + high-dose steroids"],
-    ]
-    story.append(table_simple(
-        ["Feature", "Radiation Pneumonitis", "Immunotherapy Pneumonitis"],
-        pn_data,
-        col_widths=[1.5*inch, 2.0*inch, 2.0*inch],
-    ))
+    story.append(body("Pneumonitis is one important risk when checkpoint treatment is used with chest radiation. Radiation "
+                      "and checkpoint medicine can both cause lung inflammation, and the causes may overlap. Infection, a blood "
+                      "clot, cancer growth, aspiration, and heart problems can cause similar symptoms. Scan patterns and timing "
+                      "may give clues, but they cannot prove the cause. Do not try to diagnose or treat this at home. Call 911 "
+                      "or go to the emergency department now for chest pain or severe trouble breathing. Call your oncology "
+                      "team the same day for a new or worsening cough, mild-to-moderate shortness of breath, fever (go to the "
+                      "ER now if on chemotherapy with low white blood cell counts, chills, or feeling very ill), or a new low "
+                      "oxygen reading. Ask your care team what evaluation and treatment you need."))
     story.append(spacer(8))
 
-    story.append(sub("PACIFIC Trial Data (Durvalumab + Chemoradiation)"))
-    story.append(bullet("Any-grade pneumonitis/radiation pneumonitis: 33.9% (durvalumab) vs 24.8% (placebo)"))
-    story.append(bullet("Grade ≥2 symptomatic pneumonitis: 19.8% vs 14.1% — the more clinically relevant number"))
-    story.append(bullet("Grade 3-4 severe: only 3.4% vs 2.6% — rare"))
-    story.append(bullet("<b>Critical finding:</b> Grade 2+ pneumonitis did NOT compromise survival benefit"))
+    story.append(sub("How Common Is Lung Inflammation?"))
+    story.append(body("When checkpoint medicine follows chest chemoradiation (as in the PACIFIC lung cancer study), about "
+                      "1 in 3 patients develop some lung inflammation; most cases are treatable, and severe cases are "
+                      "uncommon when symptoms are reported early."))
     story.append(spacer(6))
 
     story.append(sub("Symptoms to Watch"))
@@ -475,14 +482,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(6))
 
     story.append(sub("Radiation Recall Pneumonitis"))
-    story.append(body("A reaction called <b>radiation recall</b> can occur when immunotherapy 'reactivates' inflammation in areas "
-                      "previously treated with radiation — sometimes months or even years later. In a retrospective study of "
-                      "80 previously irradiated lung cancer patients who received PD-1/PD-L1 inhibitors, radiation recall "
-                      "pneumonitis occurred in <b>18.8%</b> (15/80)."))
-    story.append(bullet("<b>Key concern:</b> On imaging, radiation recall can look like cancer recurrence — in one study, 53% of cases "
-                        "were initially misdiagnosed"))
-    story.append(bullet("If you develop new cough or shortness of breath after starting IO, tell your team about your prior radiation history"))
-    story.append(bullet("Your radiation oncologist can help distinguish recall from true recurrence based on the imaging pattern"))
+    story.append(body("Rarely, a medicine can trigger inflammation in an area treated with radiation months or years earlier. "
+                      "This is called radiation recall. It can look like infection, treatment injury, or cancer on a scan, so your "
+                      "care team must evaluate it. Tell every clinician where and when you received radiation."))
 
     story.append(PageBreak())
 
@@ -490,36 +492,49 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(section("Section 6: Managing Side Effects at Home"))
 
     story.append(sub("Skin (Rash, Itching, Dermatitis)"))
-    story.append(bullet("<b>Mild:</b> moisturizers (CeraVe, Cetaphil), avoid irritants, oatmeal baths, OTC hydrocortisone cream (1%)"))
-    story.append(bullet("<b>Moderate:</b> prescription topical steroids, oral antihistamines (cetirizine, fexofenadine)"))
-    story.append(bullet("<b>Call if:</b> rapidly spreading rash, blistering, signs of infection (warmth, pus, increasing redness)"))
+    story.append(body("A rash only in the radiation area may be a radiation skin reaction. A rash elsewhere may be an immune "
+                      "side effect or another problem. Show every new rash to your care team. Ask your care team which moisturizer, "
+                      "cream, or medicine is safe and where to use it. Call 911 or go to the emergency department now for "
+                      "facial, lip, or throat swelling, or widespread blistering, peeling skin, or painful mouth/eye sores with "
+                      "fever. Call your oncology team the same day for a fast-spreading rash, skin pain, new blisters, or a "
+                      "rash on the palms or soles."))
     story.append(spacer(6))
 
     story.append(sub("Gastrointestinal (Diarrhea, Colitis)"))
-    story.append(bullet("<b>Mild (<4 stools/day):</b> hydration, low-residue diet, loperamide (Imodium) if no blood"))
-    story.append(bullet("<b>Moderate (4-6/day):</b> call your team — you may need prednisone, IO may be held temporarily"))
-    story.append(bullet("<b>Call immediately:</b> blood in stool, severe abdominal pain, fever, dehydration"))
+    story.append(body("Call your oncology team the same day for new diarrhea or more bowel movements than usual. Tell them how "
+                      "many bowel movements you are having above your normal number and whether you have pain, fever, blood, mucus, "
+                      "dizziness, vomiting, or trouble drinking. Do not start loperamide, probiotics, steroids, or another diarrhea "
+                      "medicine unless your care team says it is safe. Ask your care team how to manage the diarrhea."))
     story.append(spacer(6))
 
     story.append(sub("Thyroid Dysfunction"))
-    story.append(bullet("Most common lasting irAE (32-40% of patients)"))
-    story.append(bullet("Often starts as hyperthyroidism (fatigue, palpitations, weight loss) → transitions to hypothyroidism (fatigue, weight gain, cold intolerance)"))
+    story.append(bullet("A thyroid problem can be a lasting immune side effect"))
+    story.append(bullet("Often starts as hyperthyroidism (fatigue, palpitations, weight loss) and later transitions to hypothyroidism (fatigue, weight gain, cold intolerance)"))
     story.append(bullet("Symptoms: fatigue, weight changes, cold/heat intolerance, mood changes, constipation (hypo)"))
-    story.append(bullet("Treatment: levothyroxine replacement — often <b>lifelong</b>"))
     story.append(bullet("Usually does NOT require stopping immunotherapy"))
     story.append(spacer(6))
 
     story.append(sub("Liver (Hepatitis)"))
-    story.append(bullet("May have no symptoms — often detected on routine blood work"))
+    story.append(bullet("May have no symptoms \u2014 often detected on routine blood work"))
     story.append(bullet("Symptoms if present: jaundice (yellow skin/eyes), dark urine, right-sided abdominal pain, fatigue"))
-    story.append(bullet("Treatment: hold IO + steroids if Grade 2+"))
     story.append(spacer(6))
 
     story.append(sub("Adrenal Insufficiency (Hypophysitis/Adrenalitis)"))
-    story.append(bullet("Fatigue, low blood pressure, salt craving, dizziness, syncope"))
-    story.append(bullet("Treatment: hydrocortisone replacement — often <b>lifelong</b>"))
-    story.append(bullet("<b>CRITICAL:</b> NEVER skip doses — can cause life-threatening adrenal crisis"))
-    story.append(bullet("Call if: severe dizziness, chest pain, confusion — go to ER"))
+    story.append(bullet("Fatigue, low blood pressure, salt craving, dizziness, fainting"))
+    story.append(body("Thyroid, liver, pituitary, and adrenal problems need blood tests and an individual treatment plan. Do not "
+                      "start, stop, or change a steroid, thyroid medicine, or supplement on your own. Ask your care team what treatment "
+                      "and follow-up you need. If you have confirmed adrenal insufficiency, ask for written sick-day instructions, an "
+                      "emergency plan, and a medical alert card or bracelet. Go to the emergency department for fainting, confusion, "
+                      "severe weakness, repeated vomiting, severe belly pain, or if you cannot keep your replacement medicine down."))
+    story.append(spacer(6))
+
+    story.append(sub("Heart, Muscle &amp; Nerve Overlap Syndrome (Emergency)"))
+    story.append(body("<b>2026 FDA class warning \u2014 Myocarditis-Myositis-Myasthenia Gravis Overlap Syndrome:</b> "
+                      "Rarely, checkpoint medicines can cause serious, overlapping inflammation of the heart muscle "
+                      "(myocarditis), skeletal muscles (myositis), and nerve-muscle junction (myasthenia gravis). "
+                      "This syndrome can worsen quickly and is a medical emergency. <b>Call 911 or go to the emergency "
+                      "department now</b> for chest pain, irregular or racing heartbeat, severe muscle pain or weakness, "
+                      "drooping eyelids, double vision, or trouble breathing, speaking, or swallowing."))
 
     story.append(PageBreak())
 
@@ -529,123 +544,137 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "Here's what the evidence says."))
     story.append(spacer(6))
 
-    story.append(sub("Steroids for Managing irAEs (After IO Has Started)"))
-    story.append(body("Prednisone and related steroids are the standard treatment for many immune side effects. Starting them promptly "
-                      "when your team recommends them is often safer than waiting. Developing an irAE may actually indicate your immune "
-                      "system is responding to treatment. <b>Controlling a severe side effect is more important than the theoretical "
-                      "concern about immunosuppression.</b> Steroids still require monitoring and are usually tapered slowly over "
-                      "4–6 weeks or longer."))
+    story.append(sub("Steroids for Managing Immune Side Effects"))
+    story.append(body("Steroids are used to treat many immune side effects. Starting them promptly when your care team recommends "
+                      "them is often safer than waiting. An immune side effect does not show whether your cancer is responding. Report "
+                      "possible side effects right away and accept treatment when your care team recommends it. Some immune side effects "
+                      "need steroids, while some hormone problems need replacement medicine instead. Treatment and taper length depend "
+                      "on the organ involved, how serious the problem is, and how it responds. Ask your care team about your plan."))
     story.append(spacer(6))
 
-    story.append(sub("Baseline Steroids (Before Starting IO)"))
-    story.append(body("High-dose steroids (>10 mg prednisone) BEFORE starting immunotherapy may be associated with worse outcomes. "
-                      "Discuss with your oncologist if you need steroids before starting IO."))
+    story.append(sub("Baseline Steroids (Before Starting Checkpoint Treatment)"))
+    story.append(body("Steroids can affect treatment in different ways depending on why you need them and your overall health. Tell "
+                      "your oncology team about any steroid medicine before starting checkpoint treatment. Ask how it may affect your plan."))
     story.append(spacer(6))
 
-    story.append(sub("Prednisone Taper Protocol"))
-    story.append(body("If you're prescribed steroids for an irAE, follow your taper schedule exactly. NEVER stop abruptly — this can cause "
-                      "adrenal crisis. Your care team will provide a written schedule."))
+    story.append(sub("If You Are Prescribed Steroids"))
+    story.append(body("If you are prescribed steroids, follow your care team's written plan. <b>Never stop steroids abruptly.</b> "
+                      "Ask your care team what symptoms to report and how your plan may change."))
     story.append(spacer(6))
 
-    story.append(callout("<b>Don't be afraid of steroids for side effect management.</b> Controlling an irAE is more important than "
+    story.append(callout("<b>Don't be afraid of steroids for side effect management.</b> Controlling an immune side effect is more important than "
                          "the theoretical concern about immunosuppression. Trust your care team's judgment."))
 
     story.append(PageBreak())
 
     # ── SECTION 8: LONG-TERM & LATE-ONSET EFFECTS ─────────
     story.append(section("Section 8: Long-Term & Late-Onset Effects"))
-    story.append(body("<b>Side effects can appear months or even a year after your LAST dose of immunotherapy.</b> This is unique to IO "
+    story.append(body("<b>Side effects can appear months or even years after your LAST dose of immunotherapy.</b> This can happen with checkpoint treatment "
                       "and requires ongoing vigilance. Your immune system has been 'trained' by the treatment."))
     story.append(spacer(6))
 
-    story.append(sub("Late Immune-Related Adverse Events"))
-    story.append(bullet("Late irAEs are more common than many patients expect: a 2025 cohort found hospitalized irAEs presenting "
-                        "6–12 months after first ICI exposure in 14.7%, and >1 year in 10.8%"))
+    story.append(sub("Late Immune Side Effects"))
+    story.append(bullet("Immune side effects can start or continue after treatment ends\u2014even months or years later. Keep checkpoint "
+                        "treatment on your medical history and report new, unexplained symptoms."))
     story.append(bullet("Most common delayed: joint pain/arthralgia, colitis, rash, pneumonitis"))
-    story.append(bullet("Chronic irAEs persisting >3 months after stopping treatment are also common and may require ongoing management"))
+    story.append(bullet("Some immune side effects continue after treatment stops and may require ongoing care"))
     story.append(spacer(6))
 
-    story.append(sub("Permanent Endocrine Effects"))
-    story.append(bullet("<b>Hypothyroidism:</b> ICI thyroiditis often progresses to long-term hypothyroidism requiring lifelong levothyroxine replacement"))
-    story.append(bullet("<b>Adrenal insufficiency:</b> Hypophysitis-related ACTH deficiency is often persistent and may require long-term hydrocortisone replacement"))
-    story.append(bullet("<b>Pituitary dysfunction:</b> Often persistent; may require multiple hormone replacements (thyroid, cortisol, growth hormone)"))
+    story.append(sub("Long-Term Endocrine Effects"))
+    story.append(bullet("<b>Hypothyroidism:</b> Thyroid inflammation from checkpoint treatment often progresses to long-term hypothyroidism; your care team will decide if long-term thyroid hormone replacement is needed"))
+    story.append(bullet("<b>Adrenal insufficiency:</b> Pituitary or adrenal inflammation can persist and may require long-term hormone replacement; your care team will guide your plan"))
+    story.append(bullet("<b>Pituitary dysfunction:</b> May persist and require tailored hormone replacement; follow your care team\u2019s lab and medicine plan"))
     story.append(spacer(6))
 
-    story.append(sub("What If I Had a Side Effect — Can I Restart IO?"))
-    story.append(body("If immunotherapy was stopped due to a side effect, your oncologist may consider restarting it. Here's what the data shows:"))
-    story.append(bullet("In the largest updated cohort, <b>31.8%</b> experienced recurrence of the same irAE after rechallenge"))
-    story.append(bullet("Some patients develop a different irAE than the original one"))
-    story.append(bullet("Rechallenge is generally considered safe after mild-moderate (Grade 1-2) irAEs"))
-    story.append(bullet("<b>Usually NOT restarted</b> after cardiac (myocarditis), severe neurologic, or any Grade 4 irAE"))
-    story.append(bullet("If restarted, side effects tend to appear sooner — your team will monitor you closely"))
+    story.append(sub("What If I Had a Side Effect \u2014 Can I Restart Checkpoint Treatment?"))
+    story.append(body("Restarting checkpoint treatment after an immune side effect is an individual decision. Some patients "
+                      "have the same immune side effect return, or develop a different immune side effect, if treatment is "
+                      "restarted. Your care team will consider the organ involved, how serious the problem was, whether it "
+                      "recovered, what treatment was needed, other cancer choices, the expected benefit, and your goals. A low "
+                      "grade number does not always mean restarting is safe. Some hormone problems that are controlled with "
+                      "replacement medicine are an important exception."))
     story.append(spacer(6))
 
-    story.append(sub("Monitoring Schedule Post-IO"))
-    story.append(bullet("First 3 months: monthly visits + labs"))
-    story.append(bullet("Months 3-12: every 3 months (TSH, liver tests, creatinine, glucose)"))
-    story.append(bullet("Year 1-2+: every 6 months, <b>lifelong thyroid monitoring</b>"))
+    story.append(sub("Follow-Up After Checkpoint Treatment"))
+    story.append(body("There is no single visit or blood-test schedule for everyone after checkpoint treatment. Your plan depends "
+                      "on the medicine, cancer follow-up, immune side effects, hormone treatment, and other health needs. Keep a record "
+                      "of the checkpoint medicine and last treatment date. Ask your care team for your personal follow-up schedule, and "
+                      "report new symptoms even between visits or years later."))
     story.append(spacer(6))
 
     story.append(callout("<b>Even after immunotherapy stops, continue reporting new symptoms to your care team indefinitely.</b> "
-                         "Late irAEs are treatable when caught early."))
+                         "Late immune side effects are treatable when caught early."))
 
     story.append(PageBreak())
 
     # ── SECTION 9: RED FLAGS ────────────────────────────────
-    story.append(section("Section 9: Red Flags — When to Call Immediately"))
-    story.append(body("These symptoms require urgent evaluation. If you're unsure, call. It's always better to check than to miss something serious."))
+    story.append(section("Section 9: Red Flags \u2014 When to Call 911, Go to the ER, or Call Us"))
+    _phone_inline = esc("phone") if cfg.get("phone") else "___________________________"
+    story.append(body("<b>Call 911 or go to the emergency department now</b> for severe trouble breathing, chest pain, "
+                      "irregular or racing heartbeat, fainting, confusion, seizure, loss of consciousness, facial/lip/throat "
+                      "swelling, widespread skin blistering or peeling with mouth/eye sores or fever, severe muscle "
+                      "pain or new/worsening weakness, drooping eyelids, double vision, trouble speaking or swallowing, "
+                      "repeated vomiting, severe belly pain, or vomiting with deep or fast breathing. "
+                      "<b>Call your oncology team the same day</b> for a fever of 100.4\u00b0F (38.0\u00b0C) or higher even "
+                      "without chills (go to the ER now if you are also on chemotherapy with known or possible low white "
+                      "blood cell counts, shaking chills, or feeling very ill), new diarrhea, cough, mild-to-moderate shortness "
+                      "of breath, rash or localized blisters/mouth sores, severe fatigue, dizziness, unusual headache, vision "
+                      "change, extreme thirst, frequent urination, yellow skin or eyes, dark urine, or much less urine than usual. "
+                      f"Your care team phone: {_phone_inline}. Ask your care team which number to use."))
     story.append(spacer(6))
 
-    red_flag_data = [
-        ["New persistent cough or worsening SOB", "Possible pneumonitis; needs imaging"],
-        ["Diarrhea >4 episodes/day or blood in stool", "Possible colitis; may need steroids/IO hold"],
-        ["Jaundice (yellow skin/eyes) or dark urine", "Possible hepatitis; needs urgent labs"],
-        ["Severe fatigue + dizziness + low BP", "Possible adrenal crisis; seek emergency care"],
-        ["New chest pain, palpitations, fainting,\nor new profound muscle weakness", "Possible myocarditis/myositis overlap (mortality 30–50%); needs URGENT ECG + troponin + CK"],
-        ["Severe headache + vision changes + fever", "Possible hypophysitis; needs MRI + hormone panel"],
-        ["Rapidly spreading rash or blistering", "Possible severe dermatologic reaction; needs evaluation"],
-        ["New weakness or numbness (limbs/face)", "Possible neurologic irAE; needs assessment"],
-        ["Fever >100.4°F with chills", "Infection or inflammatory irAE; needs evaluation"],
-        ["Confusion, seizures, or loss of consciousness", "EMERGENCY — go to ER immediately"],
+    red_flags = [
+        ["Chest pain, racing/irregular heartbeat, severe trouble breathing, or fainting",
+         "Possible heart inflammation (myocarditis), severe pneumonitis, blood clot, or adrenal crisis",
+         "Call 911"],
+        ["Severe muscle pain or weakness, drooping eyelids, double vision, or trouble speaking/swallowing",
+         "Possible myocarditis-myositis-myasthenia gravis overlap syndrome (2026 FDA class warning)",
+         "Call 911 / Go to ER now"],
+        ["Confusion, seizure, loss of consciousness, or vomiting with deep/fast breathing",
+         "Possible brain inflammation, adrenal crisis, or diabetic ketoacidosis (DKA)",
+         "Call 911 / Go to ER now"],
+        ["Severe belly pain, repeated vomiting, or inability to keep fluids or steroids down",
+         "Possible severe colitis, bowel injury, or adrenal crisis",
+         "Go to ER now"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher (even without chills)",
+         "Possible infection or immune reaction (urgent if also receiving chemotherapy)",
+         "Go to ER now if on chemo with low counts, chills, or very ill; otherwise call clinic same day"],
+        ["New or worsening cough, shortness of breath, or low oxygen reading",
+         "Possible pneumonitis (lung inflammation) or infection",
+         "Call clinic same day / Call 911 if severe"],
+        ["New diarrhea, more bowel movements than usual, or blood/mucus in stool",
+         "Possible immune colitis (do not self-start loperamide without asking)",
+         "Call clinic same day / Go to ER if severe pain or dizziness"],
+        ["Fast-spreading rash, skin pain, blisters, peeling, mouth/eye sores, or facial swelling",
+         "Possible serious immune skin reaction",
+         "Go to ER now if blisters, facial swelling, or trouble breathing / Call clinic same day"],
+        ["Yellow skin or eyes, dark urine, extreme thirst, frequent urination, or severe headache/vision change",
+         "Possible liver, diabetes/DKA, or pituitary inflammation",
+         "Call clinic same day / Go to ER if severe"],
     ]
     story.append(table_red_flag(
-        ["Warning Sign", "What It May Mean"],
-        red_flag_data,
-        col_widths=[2.6*inch, 2.9*inch],
+        ["Symptom", "Why It Matters", "Action"],
+        red_flags,
+        col_widths=[2.2*inch, 2.5*inch, 2.0*inch],
     ))
     story.append(spacer(8))
 
-    story.append(callout("<b>When in doubt, CALL.</b> It's always better to report a symptom that turns out to be nothing than to miss "
-                         "an irAE that needs treatment."))
     story.append(bold("<b>IMPORTANT:</b> Tell any ER or urgent-care clinician that you are receiving (or recently received) "
                       "immunotherapy. This information is critical for your emergency care."))
 
     story.append(PageBreak())
 
     # ── SECTION 10: PRODUCTS & RESOURCES ────────────────────
-    story.append(section("Section 10: Recommended Products & Resources"))
-    story.append(body("These products may help manage side effects. Most are over-the-counter; some may be covered by insurance."))
+    story.append(section("Section 10: Safety & Resources"))
+    story.append(body("Keep a thermometer, a current medicine list, your checkpoint treatment information, and daytime and after-hours "
+                      "oncology phone numbers available. Ask your care team before using a cream, antihistamine, diarrhea medicine, "
+                      "probiotic, vitamin, herb, or supplement. Product prices and insurance coverage change; ask a pharmacist or "
+                      "financial navigator for help."))
     story.append(spacer(6))
-
-    products_data = [
-        ["Skin care", "Fragrance-free moisturizer (CeraVe, Cetaphil)", "~$12-16"],
-        ["Skin care", "OTC hydrocortisone cream (1%)", "~$8"],
-        ["Skin care", "Oatmeal bath (Aveeno Oatmeal Bath)", "~$8"],
-        ["GI", "Loperamide (Imodium)", "~$10"],
-        ["GI", "Probiotics (if diarrhea)", "~$15-25"],
-        ["Thyroid", "Levothyroxine (generic, if prescribed)", "~$10-20/month"],
-        ["Monitoring", "Digital thermometer", "~$10"],
-        ["Monitoring", "Home blood pressure monitor", "~$30-50"],
-        ["Organization", "Medication tracking app", "Free"],
-        ["Support", "CancerCare counseling", "Free"],
-        ["Support", "Cancer Support Community", "Free"],
-        ["Education", "National Cancer Institute IO resources (cancer.gov)", "Free"],
-    ]
-    story.append(table_simple(
-        ["Category", "Product/Service", "Est. Cost"],
-        products_data,
-        col_widths=[1.6*inch, 2.5*inch, 1.4*inch],
-    ))
+    story.append(body("Carry a wallet card with the name of your checkpoint medicine, the date of your last treatment, your oncology "
+                      "contacts, past immune side effects, current steroid or hormone medicines, and where and when you received "
+                      "radiation. Show it whenever you receive urgent or emergency care."))
+    story.append(spacer(6))
 
     story.append(PageBreak())
 
@@ -653,20 +682,47 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(hr())
     story.append(spacer(8))
     story.append(Paragraph("<b>Contact Information</b>", ST["section_title"]))
-    story.append(body(cfg["doctor_name"]))
-    story.append(body(cfg["specialty"]))
-    story.append(body(cfg["institution"]))
-    story.append(body(cfg["locations"]))
+    if cfg.get("doctor_name"):
+        story.append(body(esc("doctor_name")))
+    if cfg.get("specialty"):
+        story.append(body(esc("specialty")))
+    if cfg.get("institution"):
+        story.append(body(esc("institution")))
+    if cfg.get("locations"):
+        story.append(body(esc("locations")))
     story.append(spacer(4))
-    story.append(body(cfg["address_1"]))
-    story.append(body(cfg["address_2"]))
+    if cfg.get("address_1"):
+        story.append(body(esc("address_1")))
+    if cfg.get("address_2"):
+        story.append(body(esc("address_2")))
     story.append(spacer(4))
-    story.append(body(f"<b>Phone:</b> {cfg['phone']}"))
+    if cfg.get("phone"):
+        story.append(body(f"<b>Phone:</b> {esc('phone')}"))
+    else:
+        story.append(body("<b>Your care team phone:</b> ___________________________"))
+    story.append(spacer(6))
+    story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
     story.append(spacer(12))
 
-    story.append(callout("<b>Immunotherapy combined with radiation represents one of the most exciting advances in cancer treatment.</b> "
-                         "Your care team is monitoring you closely. Stay vigilant, report symptoms early, and know that most side effects "
-                         "are manageable when caught quickly. You've got this."))
+    story.append(callout("<b>Your care team is monitoring you closely.</b> Stay vigilant, report symptoms early, and know "
+                         "that many immune side effects are manageable when caught quickly."))
+    story.append(spacer(18))
+    story.append(hr())
+    _loc = " \u2014 ".join(p for p in [esc("institution"), esc("locations")] if p)
+    _closing_lines = [p for p in [
+        f"<b>{esc('doctor_name')}</b>" if cfg.get("doctor_name") else "",
+        esc("specialty"),
+        _loc,
+        f"Document Version {esc('version')}  |  {esc('version_date')}",
+    ] if p]
+    story.append(Paragraph("<br/>".join(_closing_lines),
+                            ParagraphStyle("closing", parent=ST["body"],
+                                           alignment=TA_CENTER, fontSize=9, leading=13,
+                                           textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("immunotherapy")))
 
     # ── Build PDF ───────────────────────────────────────────
     doc = SimpleDocTemplate(
@@ -674,8 +730,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
         pagesize=letter,
         leftMargin=MARGIN_L,
         rightMargin=MARGIN_R,
-        topMargin=MARGIN_T,
+        topMargin=MARGIN_T + 16,
         bottomMargin=MARGIN_B,
+        title="Immune Checkpoint Medicines and Radiation \u2014 Treatment Guide",
+        author=cfg["doctor_name"],
+        subject="Patient Supportive Care Guide",
     )
 
     def on_first_page(c, doc):
@@ -706,7 +765,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
 # ── CLI entry point ────────────────────────────────────────────
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="Generate Immunotherapy & Radiation Therapy Guide PDF")
+    parser = argparse.ArgumentParser(description="Generate Immune Checkpoint Medicines and Radiation Guide PDF")
     parser.add_argument("-o", "--output", default="Immunotherapy_RT_Guide.pdf")
     parser.add_argument("--patient", default="", help="Patient name (blank = generic)")
     parser.add_argument("--doctor", default=DEFAULTS["doctor_name"])

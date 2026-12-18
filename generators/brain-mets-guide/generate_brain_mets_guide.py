@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -16,9 +17,11 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
+    PageBreak, CondPageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
 )
 from reportlab.pdfgen import canvas as canvasmod
+from xml.sax.saxutils import escape as xml_escape
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -44,11 +47,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -236,6 +239,7 @@ class PageNumCanvas(canvasmod.Canvas):
 # ── Document builder ───────────────────────────────────────────
 def build_guide(output_path: str, cfg: dict | None = None):
     cfg = {**DEFAULTS, **(cfg or {})}
+    esc = lambda k: xml_escape(str(cfg.get(k) or ""))
     story: list = []
 
     # ── COVER PAGE ──────────────────────────────────────────
@@ -247,25 +251,31 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph("Supportive Care Guide", ST["cover_sub"]))
     story.append(spacer(30))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc('patient_name')}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" \u2014 {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc("doctor_name"), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc("specialty"), ST["cover_author"]))
+    _cover_loc = " \u2014 ".join(p for p in [esc("institution"), esc("locations")] if p)
+    if _cover_loc:
+        story.append(Paragraph(_cover_loc, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
+    story.append(Paragraph(f"Version {esc('version')}  |  {esc('version_date')}", ST["cover_author"]))
     story.append(Paragraph("Evidence-based protocols from NCCN, ASTRO, and recent clinical trials",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── WELCOME ─────────────────────────────────────────────
     story.append(section("Welcome"))
-    opening = ("Brain metastases diagnosis is serious, but you have <b>two modern, effective "
-               "treatment options</b>: stereotactic radiosurgery (SRS) for focused tumors, or "
-               "whole-brain radiotherapy (WBRT) for multiple lesions.")
+    opening = ("Treatment is personal. Options may include focused radiation called SRS, surgery, "
+               "whole-brain radiation, cancer medicines that work in the brain, close MRI follow-up, "
+               "or care focused on comfort and symptoms. Some people receive more than one treatment. "
+               "Your team will consider your symptoms, tumor size and location, total tumor amount, "
+               "cancer type, overall health, and goals.")
     story.append(body(opening))
     story.append(body("This guide explains what to expect, how to manage side effects, and why "
                       "following your care plan matters. <b>Read it. Keep it. Reference it throughout treatment.</b>"))
@@ -274,10 +284,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # Timeline table
     story.append(sub("The Treatment Timeline"))
     timeline_data = [
-        ["SRS",      "1\u20135 days",    "Highly focused. Usually 1\u20135 outpatient treatments. Minimal side effects."],
-        ["WBRT",     "10\u201315 days",   "Treats entire brain over 2\u20133 weeks. More side effects, but effective for multiple tumors."],
-        ["Side effects peak", "Weeks 2\u20134", "Steroids manage swelling. Cognitive and fatigue issues may develop."],
-        ["Recovery",  "Months 1\u20126", "Slow improvement. Continue medications. Monitor with MRI."],
+        ["SRS",      "1\u20135 days",    "Highly focused. Usually 1\u20135 outpatient treatments. Side effects are often mild."],
+        ["WBRT",     "Varies",           "Treats the entire brain. Your team will tell you how many visits you need. More side effects than SRS."],
+        ["Side effects peak", "Weeks 2\u20134", "Varies by treatment. Steroids may help swelling if needed. Fatigue or thinking changes may develop."],
+        ["Recovery",  "Months 1\u20136", "Gradual improvement for many people, though timelines vary. Continue prescribed medications and follow-up MRIs."],
     ]
     story.append(table_simple(
         ["Treatment", "Duration", "What to Expect"],
@@ -290,19 +300,21 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(section("The Golden Rules"))
 
     rules = [
-        ("1. Take Your Steroids Exactly as Prescribed",
-         "Dexamethasone controls brain swelling (edema) around the tumor and from radiation. "
-         "<b>Do NOT stop suddenly.</b> Sudden withdrawal can cause adrenal crisis (a medical emergency). "
+        ("1. If Prescribed Steroids, Take Them Exactly as Directed",
+         "If your doctor prescribes dexamethasone to control brain swelling (edema) around the tumor or from radiation, "
+         "<b>do NOT stop suddenly.</b> Sudden withdrawal after longer courses can cause adrenal crisis (a medical emergency). "
          "Taper only as your doctor directs."),
         ("2. Do NOT Drive Until Cleared",
          "Seizure risk is real. Your oncologist will tell you when driving is safe. "
          "This is about your safety and others\u2019 safety."),
         ("3. Report Neurologic Changes Immediately",
-         "New headache, weakness, vision changes, confusion, or seizures = call NOW. "
-         "Do not wait. These may signal tumor progression, bleeding, or dangerous swelling."),
+         "New headache, weakness, vision changes, confusion, or seizures = act now. "
+         "Do not wait. Section 10 shows when to call 911 and when to call us today. These may signal tumor progression, bleeding, or dangerous swelling."),
         ("4. Be Patient with Cognitive Changes",
-         "Memory and thinking may be slower, especially after WBRT. This is the disease and treatment, not you failing. "
-         "Write things down. Use reminders. Be kind to yourself."),
+         "Memory and thinking may be slower, especially after WBRT. This is not your fault. New or "
+         "fast-worsening confusion needs prompt medical review because seizures, medicines, infection, "
+         "dehydration, poor sleep, mood problems, and other treatable causes may play a role. Write "
+         "things down, use reminders, and ask for help with daily tasks."),
     ]
     for title, txt in rules:
         story.append(Paragraph(title, ST["golden_rule"]))
@@ -310,28 +322,26 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
 
     # ── SECTION 1: STEROIDS ──────────────────────────────────
-    story.append(section("Section 1 \u2014 Steroids (Dexamethasone): Your Most Important Medication"))
-    story.append(callout("<b>WHY:</b> Reduces brain swelling (edema) around tumors and from radiation damage. "
-                         "This is <i>the</i> core medication for brain metastases treatment."))
+    story.append(section("Section 1 \u2014 Steroids (Dexamethasone)"))
 
     story.append(sub("Your Steroid Prescription"))
-    story.append(body("If brain swelling is causing symptoms, dexamethasone is often started at 4 to 8 mg per day. "
-                      "Higher doses (such as 16 mg per day) may be used for severe headache, vomiting, weakness, or "
-                      "other signs of high pressure in the brain. There is no single standard taper; your team will "
-                      "lower it as quickly as your symptoms allow. After longer courses, it must not be stopped "
-                      "suddenly because your natural cortisol system can be suppressed."))
+    story.append(body("Dexamethasone is a short-term medicine for symptoms caused by brain swelling. "
+                      "It does not treat the cancer itself, and not everyone needs it. Ask your care team "
+                      "how to take it and how to lower it safely. Do not change or stop it on your own. "
+                      "Call if headaches, weakness, confusion, vomiting, or other symptoms return while "
+                      "the medicine is being lowered."))
 
     story.append(sub("Why Sudden Withdrawal is Dangerous"))
-    story.append(body("Your body becomes dependent on steroids to regulate cortisol and other hormones. "
-                      "Stopping suddenly can trigger <b>adrenal crisis</b> — a medical emergency with symptoms like "
+    story.append(body("After longer courses, your body can become dependent on steroids to regulate cortisol and other hormones. "
+                      "Stopping suddenly can trigger <b>adrenal crisis</b> \u2014 a medical emergency with symptoms like "
                       "severe weakness, confusion, and dangerously low blood pressure."))
 
-    story.append(sub("Common Steroid Side Effects (Expected and Manageable)"))
+    story.append(sub("Common Steroid Side Effects (Possible and Manageable)"))
     side_effects = [
         ["Increased appetite &amp; weight gain",
          "Take with food, choose low-sodium and low-sugar options, monitor daily weight"],
         ["Insomnia",
-         "Take your morning dose with breakfast. Avoid doses after 2 PM. Discuss sleep aids with your team."],
+         "Take your morning dose with breakfast. Avoid doses after 2 PM if insomnia is an issue. Discuss sleep aids with your team."],
         ["Mood changes (irritability, anxiety, euphoria, or depression)",
          "Report changes to your nurse. We can adjust the dose. This is medication-related, not \u201cyou.\u201d"],
         ["Elevated blood sugar",
@@ -340,11 +350,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
          "Always take with food. Your doctor may prescribe a PPI (proton pump inhibitor) if you are at "
          "higher risk for stomach irritation (e.g., high-dose steroids, history of ulcers, or concurrent NSAIDs)."],
         ["Facial swelling (\u201cmoon face\u201d)",
-         "Temporary. Resolves after taper. Low-sodium diet helps minimize swelling."],
+         "Often improves as the dose is safely tapered under your doctor\u2019s guidance. A lower-sodium diet may help minimize swelling."],
         ["Muscle weakness (especially legs)",
-         "Gentle physical activity helps. Report severe weakness — may need dose adjustment."],
+         "Gentle physical activity helps. Report severe weakness \u2014 may need dose adjustment."],
         ["Increased infection risk",
-         "Avoid crowds during severe immune suppression. Wash hands frequently. Report fever immediately."],
+         "Avoid crowds during severe immune suppression. Wash hands frequently. Report a fever of 100.4\u00b0F (38.0\u00b0C) or higher promptly."],
     ]
     for symptom, management in side_effects:
         story.append(sub(symptom))
@@ -362,8 +372,8 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(section("Section 2 \u2014 Seizure Precautions"))
     story.append(body("Brain metastases can increase seizure risk. However, <b>anti-seizure medication is not "
                       "routinely started just because brain metastases are present.</b> It is usually prescribed "
-                      "if you have had a seizure or in specific neurosurgical situations. Your neurologist and "
-                      "oncologist will decide if you need it."))
+                      "if you have had a seizure. If you are having brain surgery, your neurosurgeon will decide "
+                      "whether a short course may help."))
 
     story.append(sub("Anti-Seizure Medication"))
     story.append(body("If prescribed anti-seizure medication (levetiracetam/Keppra, lacosamide, or others), "
@@ -372,23 +382,28 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "we can switch to lacosamide or another medication."))
 
     story.append(sub("Seizure Safety Rules"))
-    story.append(bullet("<b>Do NOT drive</b> until your oncologist clears you. Seizures can occur without warning."))
+    story.append(bullet("<b>Do not drive until your care team clears you.</b> Driving rules depend on your state "
+                        "and situation. Ask us and PennDOT what applies to you."))
     story.append(bullet("<b>Do NOT swim alone or take baths alone.</b> Shower with the door unlocked."))
     story.append(bullet("<b>Avoid heights and ladders</b> \u2014 a seizure at height is dangerous."))
     story.append(bullet("<b>Do NOT operate heavy machinery.</b>"))
-    story.append(bullet("<b>Tell family and friends:</b> If you have a seizure, turn you on your side, protect your head, time the seizure, and call 911 if it lasts more than 5 minutes."))
+    story.append(bullet("<b>Tell family and friends:</b> Move hard or sharp objects away. Cushion your head, "
+                        "turn you onto your side when safe, and time the seizure. Do not hold you down or put "
+                        "anything in your mouth. Do not give food, water, or pills until you are fully awake. "
+                        "Call 911 for a first seizure, a seizure lasting 5 minutes or longer, another seizure "
+                        "before full recovery, trouble breathing or waking, an injury, or a seizure in water."))
 
     story.append(sub("If You Have a Seizure"))
-    story.append(body("<b>It does not necessarily mean treatment failed.</b> Call your team immediately. "
+    story.append(body("<b>It does not necessarily mean treatment failed.</b> Call 911 if it meets the emergency signs above. Otherwise, call your team right away. "
                       "We will evaluate for swelling, medication adjustment, or other causes."))
 
     # ── SECTION 3: SRS ───────────────────────────────────────
     story.append(section("Section 3 \u2014 SRS: What to Expect"))
     story.append(body("Stereotactic radiosurgery is <b>highly focused radiation</b> targeting individual tumors. "
-                      "It is precise, typically outpatient, and has fewer side effects than WBRT. SRS is often "
-                      "preferred when the overall amount of brain disease is limited and performance status is good. "
-                      "In selected patients, this may include more than 4 metastases; the decision depends on "
-                      "total tumor volume, location, symptoms, and overall prognosis."))
+                      "It is precise, typically outpatient, and has fewer side effects than WBRT. SRS is now an "
+                      "option for many people who might previously have received WBRT, including some people with "
+                      "many tumors. It is not best for everyone. The choice depends on total tumor amount, location, "
+                      "symptoms, cancer type, MRI follow-up, overall health, and personal goals."))
 
     story.append(sub("During Treatment"))
     story.append(bullet("Typically <b>1\u20135 treatments</b> (often just 1 session)"))
@@ -397,29 +412,35 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("No pain during treatment. You will not feel the radiation."))
 
     story.append(sub("After Each SRS Treatment"))
-    story.append(bullet("<b>Mild headache</b> is common \u2014 Tylenol usually sufficient"))
-    story.append(bullet("You can drive home (unless sedated). Return to normal activities the next day."))
-    story.append(bullet("<b>No pain, nausea, or fatigue</b> in most cases"))
+    story.append(bullet("<b>Mild headache</b> can happen \u2014 ask your care team which pain medicine is safe for you."))
+    story.append(bullet("Ask your care team if it is safe for you to drive after treatment. Arrange a driver if "
+                        "you receive medicine that makes you sleepy, have had a seizure, have new brain or nerve "
+                        "symptoms, or have been told not to drive. Ask your care team when normal activities are "
+                        "safe for you."))
+    story.append(bullet("<b>Fatigue or nausea</b> is often mild after SRS, though symptoms vary."))
 
     story.append(sub("Radiation Effect Timeline"))
-    story.append(body("<b>The tumor effect develops over weeks to months.</b> The tumor may initially <i>swell</i> "
-                      "before shrinking (this is normal). This is called \u201cradiation necrosis phase\u201d — "
-                      "swelling that peaks at 6\u201312 weeks, then gradually improves."))
-    story.append(bullet("<b>Weeks 1\u20134:</b> Minimal symptoms. Tumor may appear slightly larger on MRI (swelling)."))
-    story.append(bullet("<b>Weeks 6\u201312:</b> Peak swelling possible. Steroids manage symptoms."))
-    story.append(bullet("<b>Months 3+:</b> Tumor shrinks. Swelling resolves."))
+    story.append(body("<b>MRI changes after SRS:</b> A treated spot may look larger before it looks better. Early "
+                      "swelling and other treatment changes can happen in the first weeks or months. These changes "
+                      "do not happen to everyone, and they can look like tumor growth. Radiation necrosis is "
+                      "different. It is delayed damage to healthy brain tissue and may appear months or years later. "
+                      "New symptoms or a growing spot on MRI need review by your care team."))
 
     story.append(sub("Follow-Up MRI"))
-    story.append(body("You will have follow-up MRI typically <b>6\u20138 weeks after SRS</b> to assess tumor response. "
-                      "More scans may follow every 2\u20133 months initially."))
+    story.append(body("Your MRI schedule depends on your treatment, symptoms, and goals. After SRS, close MRI "
+                      "follow-up is important because new spots can appear elsewhere in the brain. Your team may "
+                      "scan sooner if you have new symptoms or if a result is unclear. Do not wait for the next "
+                      "scan if you feel worse."))
 
     # ── SECTION 4: WBRT ───────────────────────────────────────
     story.append(section("Section 4 \u2014 WBRT: What to Expect"))
-    story.append(body("Whole-brain radiotherapy treats the <b>entire brain</b> to address known tumors and "
-                      "microscopic disease. It is more effective for multiple metastases but has more side effects."))
+    story.append(body("Whole-brain radiation treats visible tumors and cancer cells throughout the brain. It may "
+                      "help when focused treatment is not practical, cancer is spread widely in the brain, or the "
+                      "risk of new brain tumors is high. Some people with many tumors can still have SRS. The choice "
+                      "depends on total tumor amount, location, symptoms, cancer type, MRI follow-up, overall health, "
+                      "and personal goals. WBRT schedules vary. Ask your care team how many visits your plan needs."))
 
     story.append(sub("During Treatment"))
-    story.append(bullet("Typically <b>10\u201315 daily treatments</b> (2\u20133 weeks of weekday radiation)"))
     story.append(bullet("Each session: <b>15\u201330 minutes</b> on the table"))
     story.append(bullet("Mild fatigue may develop after a few treatments"))
 
@@ -427,7 +448,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Fatigue</b> (builds over treatment, peaks after therapy ends, may persist weeks)"))
     story.append(bullet("<b>Hair loss</b> (begins weeks 2\u20133, may be patchy or complete)"))
     story.append(bullet("<b>Scalp irritation</b> (redness, tenderness)"))
-    story.append(bullet("<b>Nausea</b> (especially first few treatments \u2014 take Zofran 30 min before if prescribed)"))
+    story.append(bullet("<b>Nausea:</b> This is possible but does not happen to everyone. Ask your care team what "
+                        "to do if nausea starts. Your plan may differ if you are also receiving other cancer "
+                        "treatment or had severe nausea with past treatment."))
     story.append(bullet("<b>Ear congestion / hearing changes</b> (if ears in treatment field)"))
     story.append(bullet("<b>Headache</b> (usually mild, steroids help)"))
 
@@ -440,12 +463,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Slower processing:</b> Needing more time to think through problems"))
 
     story.append(sub("Hippocampal-Avoidant WBRT + Memantine"))
-    story.append(body("When whole-brain radiation is needed, <b>hippocampal-avoidant WBRT (HA-WBRT) combined with "
-                      "memantine</b> is now the preferred approach when feasible. In the NRG CC001 trial, this combination "
-                      "reduced the risk of cognitive failure (HR 0.74, P=.016): at 4 months, executive function decline "
-                      "was 23% vs 40%, and at 6 months, memory decline was 16% vs 33% compared to standard WBRT. "
-                      "Memantine is typically started within 3 days of treatment and titrated to 10 mg twice daily "
-                      "over 4 weeks, then continued for 24 weeks. <b>Ask your team if HA-WBRT applies to you.</b>"))
+    story.append(body("When whole-brain radiation is needed, hippocampal avoidance and memantine can lower the "
+                      "risk of memory and thinking problems, but they cannot prevent every problem. Hippocampal "
+                      "avoidance may not be safe if cancer is in or near the brain's memory areas. Memantine can "
+                      "cause side effects, and kidney problems may change how it is used. Ask your care team if "
+                      "these choices are right for you and how to take any medicine they prescribe."))
 
     # ── SECTION 5: HEADACHE & PAIN ────────────────────────────
     story.append(section("Section 5 \u2014 Headache &amp; Pain Management"))
@@ -453,16 +475,22 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "tumor mass effect, or radiation inflammation."))
 
     story.append(sub("Headache Management"))
-    story.append(numbered(1, "<b>Tylenol (acetaminophen):</b> First-line for mild to moderate headache. 500\u20131000 mg every 6 hours."))
-    story.append(numbered(2, "<b>Steroids (Dexamethasone):</b> Your primary headache control. Works on edema-related pain."))
-    story.append(numbered(3, "<b>Elevate your head of bed 30\u00b0</b> to reduce intracranial pressure, especially at night."))
+    story.append(numbered(1, "<b>Tylenol (acetaminophen):</b> For a mild, familiar headache, ask your care team "
+                               "which pain medicine and daily limit are safe for you. Check all medicine labels so "
+                               "you do not take acetaminophen from more than one product. Do not treat a new, severe, "
+                               "or worsening headache only with pain medicine. Follow the emergency section."))
+    story.append(numbered(2, "<b>Steroids (Dexamethasone):</b> If prescribed for swelling, steroids help ease edema-related pain."))
+    story.append(numbered(3, "A raised pillow may feel more comfortable, but it does not replace medical care for "
+                               "rising brain pressure. Call 911 for a sudden severe headache, repeated vomiting, "
+                               "confusion, a seizure, fainting, new weakness, or new speech or vision trouble. Ask "
+                               "your care team what to do for other headaches."))
     story.append(numbered(4, "<b>Avoid NSAIDs (ibuprofen)</b> unless approved \u2014 can interact with some medications and increase bleeding risk."))
 
-    story.append(sub("Red Flag Headaches \u2014 Call Immediately"))
-    story.append(bullet("<b>\u201cWorst headache of my life\u201d</b> — sudden, severe, different from usual"))
-    story.append(bullet("<b>Headache with vomiting</b> — may indicate increased intracranial pressure"))
-    story.append(bullet("<b>Headache with new neurologic symptoms</b> (weakness, vision changes, confusion)"))
-    story.append(bullet("<b>Progressively worsening headache</b> despite steroids and pain medication"))
+    story.append(sub("Red Flag Headaches \u2014 Call 911 or Call Same Day"))
+    story.append(bullet("<b>\u201cWorst headache of my life\u201d</b> \u2014 sudden, severe, different from usual (<b>Call 911</b>)"))
+    story.append(bullet("<b>Headache with new neurologic symptoms</b> (weakness, vision changes, trouble speaking, severe confusion, seizure) (<b>Call 911</b>)"))
+    story.append(bullet("<b>Headache with persistent vomiting</b> \u2014 may indicate increased intracranial pressure (<b>Call clinic same day / ER if severe</b>)"))
+    story.append(bullet("<b>Progressively worsening headache</b> despite steroids and pain medication (<b>Call clinic same day / ER if severe</b>)"))
 
     # ── SECTION 6: FATIGUE & COGNITION ───────────────────────
     story.append(section("Section 6 \u2014 Fatigue &amp; Cognitive Support"))
@@ -479,11 +507,14 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("<b>If you experience memory or concentration issues, these tools help:</b>"))
     story.append(bullet("<b>Write everything down:</b> Lists, calendars, phone reminders"))
     story.append(bullet("<b>Establish routines:</b> Keys always in same place, pill organizer, set phone alarms"))
-    story.append(bullet("<b>Brain games &amp; puzzles:</b> Crosswords, Sudoku, reading may help maintain sharpness"))
+    story.append(bullet("<b>Puzzles and reading:</b> Enjoy them if you like, but they are not proven to prevent "
+                        "memory problems from treatment. Calendars, reminders, routines, good sleep, hearing and "
+                        "vision aids, and safe activity may make daily life easier. Ask about rehabilitation if "
+                        "memory or thinking problems affect daily tasks."))
     story.append(bullet("<b>Occupational therapy:</b> Ask your team for referral to cognitive rehabilitation"))
-    story.append(bullet("<b>Memantine (Namenda):</b> Prescribed during/after WBRT to help delay cognitive decline. "
+    story.append(bullet("<b>Memantine:</b> May be prescribed during/after WBRT to help delay cognitive decline. "
                         "In RTOG 0614, it delayed time to cognitive decline, though the primary memory endpoint "
-                        "narrowly missed significance due to patient attrition"))
+                        "narrowly missed statistical significance, possibly due to patient attrition."))
 
     # ── SECTION 7: HAIR LOSS (WBRT) ──────────────────────────
     story.append(section("Section 7 \u2014 Hair Loss (WBRT Patients)"))
@@ -529,8 +560,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Sturdy shoes:</b> Not slippers"))
 
     story.append(sub("Avoiding Drug Interactions"))
-    story.append(body("<b>If on anti-seizure medication:</b> Avoid grapefruit and grapefruit juice — "
-                      "they interfere with medication levels."))
+    story.append(body("Food and drug interactions differ by seizure medicine. Ask your pharmacist or care team "
+                      "to check your exact medicines before using grapefruit, supplements, cannabis products, "
+                      "or new medicines."))
 
     # ── SECTION 9: EMOTIONAL SUPPORT ────────────────────────
     story.append(section("Section 9 \u2014 Emotional Support"))
@@ -541,7 +573,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Talk to your team:</b> Nurse, social worker, chaplain are here for this."))
     story.append(bullet("<b>Support groups:</b> Join one for brain cancer or metastatic cancer patients."))
     story.append(bullet("<b>Mental health care:</b> Therapy or psychiatry if anxiety/depression develops."))
-    story.append(bullet("<b>Cognitive changes:</b> Not \u201cyou failing.\u201d This is the disease and treatment."))
+    story.append(bullet("<b>Cognitive changes:</b> This is not your fault. New or fast-worsening confusion needs prompt medical review."))
     story.append(bullet("<b>You are NOT radioactive.</b> Safe to be close to family, partners, children, pets."))
 
     story.append(sub("For Caregivers"))
@@ -556,28 +588,54 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "Consider advance directives, healthcare power of attorney, and your values for treatment intensity."))
 
     # ── SECTION 10: RED FLAGS ────────────────────────────────
-    story.append(PageBreak())
+    story.append(CondPageBreak(2.5*inch))
     story.append(section("Section 10 \u2014 Red Flags: When to Call Us"))
-    story.append(bold("Call us immediately if you experience any of the following:"))
+    story.append(bold("<b>Call 911 now</b> for a first or new seizure; a seizure that lasts 5 minutes or longer; "
+                      "another seizure before full recovery; trouble breathing or waking after a seizure; sudden "
+                      "weakness, numbness, trouble speaking, loss of vision, severe double vision, a sudden severe "
+                      "headache, collapse, or sudden severe confusion/unresponsiveness. Do not drive yourself. "
+                      "<b>Call the radiation oncology team the same day</b> (or go to the ER if severe) for a slowly "
+                      "worsening headache, new balance problems or falls, repeated nausea or vomiting without the "
+                      "emergency signs above, a fever of 100.4\u00b0F (38.0\u00b0C) or higher (go to the ER now if on "
+                      "chemotherapy with known or possible low white blood cell counts, chills, or feeling very ill), "
+                      "medicine problems, or symptoms that are not getting better."))
     story.append(spacer(4))
 
     red_flags = [
-        ["Sudden severe headache",           "Possible hemorrhage — EMERGENCY"],
-        ["New seizure",                      "Call 911 if >5 min. Then call us."],
-        ["New weakness/numbness (arm, leg, face)", "Possible tumor progression or stroke"],
-        ["Sudden vision changes or double vision", "Needs urgent evaluation"],
-        ["Confusion or personality change",  "Possible swelling or progression"],
-        ["Persistent vomiting",              "May indicate increased intracranial pressure"],
-        ["Fever over 100.4\u00b0F",            "Steroids mask infection signs"],
-        ["Difficulty walking or balance problems", "Needs evaluation"],
-        ["Uncontrolled pain",                "We can adjust medications"],
+        ["First or new seizure, seizure lasting 5 minutes or longer, repeated seizures, or trouble breathing/waking",
+         "Medical emergency \u2014 needs immediate stabilization",
+         "Call 911"],
+        ["Sudden weakness or numbness (arm, leg, face) or trouble speaking",
+         "Possible stroke, bleeding, or rapid swelling",
+         "Call 911"],
+        ["Sudden severe headache (\u201cworst headache of my life\u201d)",
+         "Possible bleeding or acute pressure \u2014 emergency",
+         "Call 911"],
+        ["Sudden vision loss, severe double vision, collapse, or severe confusion/unresponsiveness",
+         "Possible stroke, bleeding, or acute brain swelling",
+         "Call 911"],
+        ["Worsening headache, or persistent nausea/vomiting",
+         "May indicate rising intracranial pressure or swelling",
+         "Call clinic same day / ER if severe"],
+        ["New focal symptoms, mild confusion, personality change, or trouble walking/balance",
+         "Possible swelling, medication effect, or tumor change",
+         "Call clinic same day / ER if severe"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher",
+         "Steroids can mask infection; chemo increases infection risk",
+         "Call clinic same day / ER now if on chemo with low counts, chills, or very ill"],
+        ["Uncontrolled pain or medicine problems",
+         "We can adjust medications safely",
+         "Call clinic same day"],
     ]
     rf_table = Table(
         [[Paragraph("Symptom", ST["red_flag_header"]),
-          Paragraph("Why It Matters", ST["red_flag_header"])]] +
-        [[Paragraph(s, ST["table_cell_bold"]), Paragraph(w, ST["table_cell"])]
-         for s, w in red_flags],
-        colWidths=[2.8*inch, 3.9*inch],
+          Paragraph("Why It Matters", ST["red_flag_header"]),
+          Paragraph("Action", ST["red_flag_header"])]] +
+        [[Paragraph(s, ST["table_cell_bold"]),
+          Paragraph(w, ST["table_cell"]),
+          Paragraph(a, ST["table_cell_bold"])]
+         for s, w, a in red_flags],
+        colWidths=[2.2*inch, 2.5*inch, 2.0*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -600,15 +658,16 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("MRI Surveillance"))
     story.append(body("You will need regular brain MRIs to assess tumor response and watch for recurrence. "
-                      "Typical schedule: every 2\u20133 months initially, then every 3\u20136 months."))
+                      "Your team will set your MRI schedule based on your treatment, symptoms, and goals."))
 
     story.append(sub("Steroid Taper Management"))
-    story.append(body("Your dexamethasone dose will be slowly tapered. <b>Never stop or reduce on your own.</b> "
+    story.append(body("If you take dexamethasone, your team will lower the dose slowly. <b>Never stop or reduce on your own.</b> "
                       "Work with your team on a tapering schedule. Sudden changes cause problems."))
 
     story.append(sub("Endocrine Monitoring (After WBRT)"))
-    story.append(body("WBRT can damage the pituitary gland. Your doctor may check thyroid, cortisol, and "
-                      "growth hormone function with blood tests."))
+    story.append(body("Long-term hormone problems can occur if treatment gives enough radiation to the brain's "
+                      "hormone-control area. Testing depends on your radiation plan, symptoms, expected follow-up, "
+                      "and goals. Ask your care team if hormone testing is useful for you."))
 
     story.append(sub("Cognitive Assessment"))
     story.append(body("If you received WBRT, your team may offer formal cognitive testing (neuropsychology) "
@@ -618,103 +677,69 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("If on anti-seizure medication, continue as prescribed. Do not stop without your doctor's approval."))
 
     story.append(sub("Radiation Necrosis vs. Recurrence"))
-    story.append(body("<b>MRI changes can be confusing.</b> Swelling after SRS or WBRT peaks at 6\u201312 weeks, "
-                      "then slowly improves. Advanced imaging (PET, MR perfusion) helps distinguish tumor regrowth "
-                      "from radiation necrosis. If swelling is caused by radiation necrosis rather than active tumor, "
-                      "doctors may use steroids and sometimes bevacizumab (Avastin) to reduce edema. Ask your team."))
+    story.append(body("<b>MRI changes can be hard to understand.</b> Tumor growth and treatment effects can look "
+                      "alike on a routine MRI. Radiation necrosis is delayed damage to treated brain tissue and may "
+                      "appear months or years after radiation. Your team may compare scans over time, use special "
+                      "MRI or PET scans, or sometimes take a tissue sample. Care depends on your symptoms and may "
+                      "include watching the area, medicines, surgery, or laser treatment. Ask your care team what "
+                      "the scan means for you."))
     story.append(spacer(4))
 
     story.append(sub("Immunotherapy + SRS"))
-    story.append(body("If you are receiving immunotherapy (checkpoint inhibitors such as nivolumab or pembrolizumab), "
-                      "SRS can generally be given safely alongside single-agent immunotherapy. However, <b>dual-checkpoint "
-                      "therapy</b> (e.g., nivolumab + ipilimumab) appears to increase the risk of symptomatic radiation "
-                      "necrosis, especially when given concurrently with SRS. Your team will coordinate timing carefully. "
-                      "Report any new or worsening headaches, confusion, or neurologic changes promptly."))
+    story.append(body("SRS and immunotherapy are often used during the same course of care. Studies do not agree on "
+                      "how much some immunotherapy combinations change the risk of radiation necrosis. No single "
+                      "timing rule is right for everyone. Do not stop or delay treatment on your own. Your medical "
+                      "and radiation oncology teams should plan the timing together. Report new brain or nerve "
+                      "symptoms quickly."))
 
-    # ── PRODUCTS TABLE ──────────────────────────────────────
-    story.append(section("Recommended Products"))
-    story.append(body("Below are commonly recommended products. These are suggestions, not endorsements \u2014 "
-                      "equivalent brands work fine."))
-    story.append(spacer(4))
-
-    products = [
-        ["Steroids", "Pill Organizer (7-day)",            "~$8",
-         "amazon.com/s?k=pill+organizer"],
-        ["Blood Sugar", "Glucose Monitor (if diabetic)",   "~$20",
-         "amazon.com/s?k=blood+glucose+monitor"],
-        ["Scalp Care", "Gentle Shampoo (SLS-free)",        "~$10",
-         "amazon.com/s?k=sulfate+free+shampoo"],
-        ["Scalp Care", "Silk Pillowcase",                   "~$20",
-         "amazon.com/s?k=Silk+Pillowcase"],
-        ["Scalp Care", "Wide-Brim Hat (sun protection)",    "~$15",
-         "amazon.com/s?k=wide+brim+hat"],
-        ["Cognitive", "Whiteboard/Notebook &amp; markers",  "~$10",
-         "amazon.com/s?k=whiteboard+eraser"],
-        ["Cognitive", "Pill Reminder App",                  "Free",
-         "search app store"],
-        ["Nausea", "Ginger Chews",                          "~$8",
-         "amazon.com/s?k=ginger+chews"],
-        ["Fall Prevention", "Non-Slip Bath Mat",            "~$15",
-         "amazon.com/s?k=non+slip+bath+mat"],
-        ["Fall Prevention", "LED Nightlights",              "~$10",
-         "amazon.com/s?k=led+nightlights"],
-        ["Seizure Safety", "Medical Alert Bracelet",        "~$15",
-         "medicalalert.org"],
-    ]
-    prod_table = Table(
-        [[Paragraph("Category", ST["table_header"]),
-          Paragraph("Product", ST["table_header"]),
-          Paragraph("Cost", ST["table_header"]),
-          Paragraph("Link", ST["table_header"])]] +
-        [[Paragraph(cat, ST["table_cell_bold"]),
-          Paragraph(prod, ST["table_cell"]),
-          Paragraph(cost, ST["table_cell"]),
-          Paragraph(link, ST["table_cell"])]
-         for cat, prod, cost, link in products],
-        colWidths=[0.95*inch, 2.2*inch, 0.75*inch, 2.8*inch],
-        repeatRows=1,
-    )
-    prod_table.setStyle(TableStyle([
-        ("BACKGROUND",  (0, 0), (-1, 0), TEAL),
-        ("TEXTCOLOR",   (0, 0), (-1, 0), WHITE),
-        ("GRID",        (0, 0), (-1, -1), 0.5, HexColor("#CCCCCC")),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, TEAL_LIGHT]),
-        ("VALIGN",      (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING",(0, 0), (-1, -1), 8),
-        ("TOPPADDING",  (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING",(0, 0),(-1, -1), 5),
-    ]))
-    story.append(prod_table)
+    # ── SUPPLIES THAT MAY HELP ──────────────────────────────
+    story.append(section("Supplies That May Help"))
+    story.append(body("A pill organizer, written medicine list, thermometer, nonslip "
+                      "bath mat, nightlights, and notebook or phone reminders may be useful. Use a blood sugar meter "
+                      "or medical-alert bracelet only if your care team recommends one. Ask social work about wigs, "
+                      "rides, home-safety equipment, caregiver support, and financial help."))
     story.append(spacer(6))
-    story.append(callout("Prescriptions (dexamethasone, anti-seizure medications, Zofran, memantine) will be sent to your pharmacy by your care team."))
+    story.append(callout("Any prescriptions your team orders (for example, dexamethasone, anti-seizure medications, anti-nausea medicine, or memantine) will be sent to your pharmacy."))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _org_sub = " \u2014 ".join(p for p in [esc("institution"), esc("specialty")] if p)
+    if _org_sub:
+        story.append(sub(_org_sub))
+    if cfg.get("address_1"):
+        story.append(body(esc("address_1")))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc("address_2")))
         story.append(spacer(4))
 
     story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc('phone')}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
     story.append(spacer(10))
     story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
 
     story.append(spacer(30))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    _loc = " \u2014 ".join(p for p in [esc("institution"), esc("locations")] if p)
+    _closing_lines = [p for p in [
+        f"<b>{esc('doctor_name')}</b>" if cfg.get("doctor_name") else "",
+        esc("specialty"),
+        _loc,
+        f"Document Version {esc('version')}  |  {esc('version_date')}",
+    ] if p]
+    story.append(Paragraph("<br/>".join(_closing_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("brain-mets")))
 
     # ── BUILD ───────────────────────────────────────────────
     doc = SimpleDocTemplate(

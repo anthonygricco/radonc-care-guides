@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import sys
 import os
+from xml.sax.saxutils import escape as xml_escape
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -20,6 +22,7 @@ from reportlab.platypus import (
     PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -46,11 +49,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -230,7 +233,7 @@ def table_red_flag(header_row, data_rows, col_widths=None):
     all_rows = [
         [Paragraph(c, ST["red_flag_header"]) for c in header_row]
     ] + [
-        [Paragraph(c, ST["table_cell_bold"] if i == 0 else ST["table_cell"])
+        [Paragraph(c, ST["table_cell_bold"] if i in (0, len(row) - 1) else ST["table_cell"])
          for i, c in enumerate(row)]
         for row in data_rows
     ]
@@ -297,6 +300,10 @@ class PageNumCanvas(canvasmod.Canvas):
         self.restoreState()
 
 
+def esc(val) -> str:
+    return xml_escape(str(val))
+
+
 # ── Document builder ───────────────────────────────────────────
 def build_guide(output_path: str, cfg: dict | None = None):
     cfg = {**DEFAULTS, **(cfg or {})}
@@ -306,19 +313,25 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Spacer(1, 1.0 * inch))
     story.append(Paragraph("Life After Radiation Therapy", ST["cover_title"]))
     story.append(spacer(10))
-    story.append(Paragraph("Your Guide to Recovery, Follow-Up & Long-Term Wellness", ST["cover_sub"]))
+    story.append(Paragraph("Your Guide to Recovery, Follow-Up &amp; Long-Term Wellness", ST["cover_sub"]))
     story.append(spacer(40))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" — {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    loc_parts = [esc(cfg["institution"])] if cfg.get("institution") else []
+    if cfg.get("locations"):
+        loc_parts.append(esc(cfg["locations"]))
+    if loc_parts:
+        story.append(Paragraph(" \u2014 ".join(loc_parts), ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
     story.append(Paragraph("Evidence-based guidance from NCCN, ASCO, ACS, ASTRO, and survivorship research",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
@@ -328,9 +341,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("<b>Treatment is complete. This is a major milestone.</b> But for many patients, what comes next can feel surprisingly uncertain."))
     story.append(spacer(6))
 
-    story.append(body("<b>About one in three cancer patients experience depression or anxiety during treatment</b> (2025 Cancer Nation "
-                      "Survivorship Survey). The \"what now\" phenomenon is real: loss of daily treatment structure, reduced contact "
-                      "with your care team, and surfacing of suppressed emotions. <b>This is NORMAL and incredibly common.</b>"))
+    story.append(body("Many people feel worried, sad, angry, or lost when treatment ends. These feelings are real and deserve support. "
+                      "Tell your care team if they affect sleep, work, relationships, or daily life. You do not have to wait until "
+                      "symptoms become severe."))
     story.append(spacer(6))
 
     story.append(callout("<b>Core message:</b> Feeling anxious or lost after treatment ends is one of the most common experiences in cancer "
@@ -352,114 +365,78 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Financial hardship assessment:</b> Connection to resources if treatment caused financial strain"))
     story.append(spacer(6))
 
-    story.append(body("<b>ACTION:</b> If you haven't received a written survivorship care plan, ask your radiation oncologist at your final "
-                      "visit: \"Can I get a written survivorship care plan?\" You are entitled to one."))
-    story.append(spacer(6))
-
-    story.append(callout("<b>You are entitled to a survivorship care plan.</b> If your team doesn't offer one, ask for it. "
-                         "This document is essential for your long-term health."))
+    story.append(body("Ask your care team for a written treatment summary and follow-up plan. It should list your treatments, who will "
+                      "manage each part of your care, which symptoms to report, and which tests you need. If a formal survivorship plan "
+                      "is not available, ask for this information in writing and share it with your primary care clinician."))
 
     # ── SECTION 3: YOUR FOLLOW-UP SCHEDULE ──────────────────────
     story.append(section("Section 3: Your Follow-Up Schedule"))
-    story.append(body("Surveillance is individualized based on your cancer site, stage, and treatment. However, general principles apply:"))
-    story.append(spacer(6))
-
-    timeline_data = [
-        ["2-4 weeks post-RT", "First follow-up visit to assess acute side effect resolution"],
-        ["Every 3-6 months\nYears 1-2", "Most intensive monitoring period (highest recurrence risk)"],
-        ["Every 6-12 months\nYears 3-5", "Transitioning to less frequent surveillance"],
-        ["Annually\nYears 5+", "Long-term follow-up (lifelong for some cancers)"],
-    ]
-    story.append(table_green(
-        ["Timeframe", "Surveillance Plan"],
-        timeline_data,
-        col_widths=[1.8*inch, 4.9*inch],
-    ))
+    story.append(body("Your follow-up plan is personal. It depends on your cancer, stage, treatment, symptoms, age, and overall health. "
+                      "Before treatment ends, write down who will manage your cancer follow-up, when your next visit is, and which tests "
+                      "you need. Scans and blood tests are not needed at every visit. Long-term checks depend on the organs that received "
+                      "radiation, the dose, other cancer treatments, and your health risks. Ask your radiation team which organs need "
+                      "monitoring and who will order each test. If your jaw received radiation, tell your dentist before an extraction or "
+                      "implant and ask the dentist to contact your radiation team first."))
     story.append(spacer(6))
 
     story.append(sub("What Happens at Follow-Up Visits"))
     story.append(bullet("<b>Physical examination:</b> Your doctor checks the treatment area and performs a general physical exam"))
     story.append(bullet("<b>Symptom review:</b> Discussion of any new or persistent symptoms"))
-    story.append(bullet("<b>Labs and imaging:</b> Site-specific blood work, CT scans, MRI, or other imaging based on your cancer type"))
+    story.append(bullet("<b>Tests:</b> Blood tests and scans depend on your cancer, treatment, symptoms, and follow-up plan. A blood test "
+                        "called circulating tumor DNA, or ctDNA, is not routine for every survivor. It may help in selected cancers when "
+                        "the result could change care. It does not replace recommended visits, scans, or other tests. Ask your care team "
+                        "before ordering a commercial test."))
     story.append(bullet("<b>Late effects screening:</b> Assessment for delayed side effects from radiation"))
     story.append(spacer(6))
 
-    story.append(sub("Late Effects Screening by Treatment Site"))
-    story.append(body("<b>After Chest/Thoracic Radiation:</b> Cardiac screening (echocardiogram, lipids, blood pressure), thyroid function "
-                      "(TSH), lung function tests (PFTs), breast cancer screening (for women)"))
-    story.append(spacer(4))
-    story.append(body("<b>After Pelvic/GI Radiation:</b> Assessment of bowel and bladder function, sexual health evaluation, bone density "
-                      "screening, fertility assessment"))
-    story.append(spacer(4))
-    story.append(body("<b>After Head & Neck Radiation:</b> Dental health assessment, thyroid screening, swallowing function, hearing tests, "
-                      "dry mouth management"))
-    story.append(spacer(4))
-    story.append(body("<b>After Brain Radiation:</b> Cognitive function assessment, hormone levels (pituitary function), seizure monitoring, "
-                      "neurocognitive testing if available"))
-    story.append(spacer(6))
-
-    story.append(callout("<b>Keep ALL your follow-up appointments.</b> Late effects can appear months to years after radiation. "
-                         "Early detection and intervention dramatically improve outcomes."))
+    story.append(callout("Some radiation effects appear months or years later. Keep your scheduled visits, or call to reschedule if needed. "
+                         "Report new or worsening symptoms. Many late effects can be treated or improved."))
 
     # ── SECTION 4: PHYSICAL RECOVERY ────────────────────────────
     story.append(section("Section 4: Physical Recovery"))
 
     story.append(sub("Understanding Cancer-Related Fatigue"))
-    story.append(body("30\u201360% of patients experience moderate-to-severe fatigue during treatment, and 20\u201330% continue experiencing "
-                      "significant fatigue after treatment ends. Fatigue is <b>NOT relieved by rest alone</b> \u2014 this is "
-                      "counterintuitive, but research clearly shows <b>exercise is the #1 treatment.</b>"))
+    story.append(body("Cancer-related fatigue is different from ordinary tiredness. Exercise is one of the best-tested treatments, but it "
+                      "is not the only one. Counseling skills, mindfulness, and gentle mind-body activity may also help. If fatigue is "
+                      "severe, getting worse, or not improving, ask your care team to look for treatable causes such as anemia, pain, poor "
+                      "sleep, infection, thyroid problems, medicine effects, poor nutrition, depression, or heart or lung problems. Start "
+                      "with what you can safely do today and build slowly toward regular aerobic and strength activity. Ask for cancer "
+                      "rehabilitation or physical therapy if you have falls, weakness, numb feet, bone disease, heart or lung symptoms, or "
+                      "pain. A 2025 trial found better cancer outcomes from a coached three-year exercise program in people with colon "
+                      "cancer who had finished chemotherapy. The same survival benefit has not been proven for every cancer. Ask your care "
+                      "team which exercise settings are safe for you."))
     story.append(spacer(6))
 
-    story.append(body("<b>Timeline:</b> Most fatigue improves by 3-6 months post-treatment, but some patients experience persistent fatigue "
-                      "for 1-2 years. According to ASCO-SIO 2024 guidelines, cognitive behavioral therapy (CBT) and mindfulness-based programs "
-                      "are recommended first-line before medications."))
-    story.append(spacer(6))
-
-    story.append(sub("Exercise — Your Most Powerful Medicine"))
-    story.append(body("<b>Target:</b> 150-300 minutes per week of moderate-intensity aerobic activity (walking, cycling, swimming, dancing) "
-                      "plus resistance training 2 days per week."))
-    story.append(spacer(4))
+    story.append(sub("Getting Started with Exercise"))
     story.append(body("<b>Getting started:</b> If you're deconditioned, begin with 10-minute walks and build gradually. Any activity is better "
                       "than none."))
-    story.append(spacer(4))
-    story.append(body("<b>Benefits:</b> Reduces fatigue, improves mood, decreases recurrence risk, protects heart health, strengthens bones, "
-                      "aids weight management. In the <b>CHALLENGE trial (NEJM 2025)</b>, a 3-year structured exercise program started "
-                      "after adjuvant chemotherapy for colon cancer improved 5-year disease-free survival from 73.9% to 80.3%. "
-                      "Exercise is real medicine."))
-    story.append(spacer(4))
-    story.append(body("<b>Precautions:</b> Avoid public gyms if your white blood cell count is low (ask your doctor). If you have skin "
-                      "irritation, avoid chlorinated pools temporarily."))
     story.append(spacer(6))
 
     story.append(sub("Return to Work/School"))
     story.append(body("Timeline varies widely (weeks to months depending on treatment intensity and side effects). Many patients return to "
                       "work gradually — part-time at first, building back to full-time over weeks."))
     story.append(spacer(4))
-    story.append(body("<b>Self-assessed work ability at 6 months is a strong predictor of long-term return-to-work success.</b> Request "
-                      "reasonable accommodations: flexible hours, work-from-home options, reduced workload during recovery. You have legal "
-                      "protections under the Americans with Disabilities Act (ADA)."))
-
     # ── SECTION 5: EMOTIONAL RECOVERY ──────────────────────────
     story.append(section("Section 5: Emotional Recovery"))
-    story.append(body("<b>Fear of recurrence is the most common psychological challenge in survivorship.</b> A recent systematic review "
-                      "found that roughly half of survivors experience at least moderate worry, while a smaller subgroup (~7%) "
+    story.append(body("<b>Fear of recurrence is the most common psychological challenge in survivorship.</b> Research "
+                      "shows that roughly half of survivors experience at least moderate worry, while a smaller group "
                       "experiences severe fear that may benefit from structured therapy."))
     story.append(spacer(6))
 
-    story.append(sub("Fear of Recurrence & \"Scanxiety\""))
+    story.append(sub("Fear of Recurrence &amp; \"Scanxiety\""))
     story.append(body("Fear peaks around follow-up appointments, scan dates, and anniversary dates. "
                       "This is normal \u2014 you've survived something life-threatening."))
     story.append(spacer(4))
-    story.append(body("<b>Evidence-based management:</b> iConquerFear (a digital fear-of-recurrence intervention; the therapist-guided "
-                      "version has the strongest efficacy signal), cognitive behavioral therapy (CBT), and acceptance and commitment "
-                      "therapy (ACT) have strong evidence for reducing fear. Professional help speeds recovery."))
+    story.append(body("Structured counseling can help when fear of cancer returning disrupts daily life. Ask about cognitive behavioral "
+                      "therapy, acceptance-based therapy, a psycho-oncology clinician, or a therapist-guided online program. Access and "
+                      "cost depend on the program."))
     story.append(spacer(6))
 
     story.append(sub("Identity Changes"))
     story.append(body("Cancer changes how you see yourself. Some patients integrate \"cancer survivor\" into their identity; others prefer "
                       "to leave it behind. <b>Both approaches are healthy.</b>"))
     story.append(spacer(4))
-    story.append(body("Body image changes are common, especially after breast, head & neck, or pelvic radiation. Relationship dynamics shift. "
+    story.append(body("Body image changes are common, especially after breast, head &amp; neck, or pelvic radiation. Relationship dynamics shift. "
                       "This takes time to readjust. Consider couples counseling if relationship strain emerges."))
     story.append(spacer(6))
 
@@ -471,78 +448,76 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(6))
 
     story.append(body("<b>Resources (all low-cost or free):</b> Oncology social worker at your cancer center (usually free), CancerCare "
-                      "counseling (1-800-813-4673, free), Cancer Support Community, local therapy (ask your doctor for referral or use your "
+                      "helpline (1-800-813-4673, free phone resource navigation; free individual counseling is for New York and New Jersey "
+                      "residents), Cancer Support Community, local therapy (ask your doctor for referral or use your "
                       "insurance provider directory)."))
 
     # ── SECTION 6: NUTRITION & LIFESTYLE ────────────────────────
-    story.append(section("Section 6: Nutrition & Lifestyle"))
-    story.append(body("<b>The evidence is clear:</b> According to the American Cancer Society 2022 guidelines, lifestyle matters for "
-                      "recurrence risk, quality of life, and long-term health."))
+    story.append(section("Section 6: Nutrition &amp; Lifestyle"))
+    story.append(body("Healthy habits can support recovery and long-term health, but no vitamin, herb, antioxidant, or supplement has been "
+                      "proven to keep cancer from returning. Some products can cause harm or interfere with cancer medicines, blood "
+                      "thinners, surgery, or recovery. Ask your care team or pharmacist before taking any supplement, CBD or cannabis "
+                      "product, or unproven cancer treatment."))
     story.append(spacer(6))
 
     story.append(sub("Diet"))
-    story.append(body("<b>Plant-forward approach:</b> Fill half your plate with vegetables, fruits, and whole grains."))
-    story.append(bullet("Limit red and processed meat to <18 oz/week"))
-    story.append(bullet("Choose whole grains over refined starches"))
-    story.append(bullet("Anti-inflammatory foods: fatty fish (omega-3s), olive oil, nuts, berries, leafy greens, legumes"))
-    story.append(bullet("Minimize alcohol (≤1 drink/day for women, ≤2 for men — or avoid entirely)"))
-    story.append(bullet("Minimize ultra-processed foods and added sugar"))
-    story.append(spacer(6))
-
-    story.append(sub("Weight Management"))
-    story.append(body("Aim for BMI 18.5-24.9 if possible. If overweight, even 5-10% weight loss improves outcomes. Obesity is linked to "
-                      "higher recurrence risk, especially in breast cancer survivors."))
+    story.append(body("Choose a mix of vegetables, whole fruits, beans, whole grains, and healthy protein foods when you can. Limit "
+                      "processed meat, red meat, sugary drinks, and highly processed foods. Protect your strength and muscle instead of "
+                      "aiming for one body-mass-index number. Do not try to lose weight if you are losing weight without trying, feel weak, "
+                      "or have trouble eating or swallowing. Ask for an oncology dietitian if your weight is changing or you want help with "
+                      "nutrition or weight loss."))
     story.append(spacer(6))
 
     story.append(sub("Smoking Cessation"))
-    story.append(body("<b>If you smoke: QUIT.</b> This is the single most impactful lifestyle change you can make. Smoking increases recurrence "
-                      "risk and secondary cancer risk. Free resources: 1-800-QUIT-NOW, SmokefreeTXT, nicotine replacement therapy (NRT)."))
+    story.append(body("<b>If you smoke, quitting is one of the most helpful changes you can make.</b> Smoking increases recurrence "
+                      "risk and secondary cancer risk. Free help: 1-800-QUIT-NOW and SmokefreeTXT. Ask your care team about nicotine replacement or other quit medicines."))
     story.append(spacer(6))
 
     story.append(sub("Alcohol"))
-    story.append(body("Limit strictly — alcohol is a Group 1 carcinogen. Higher intake increases risk of secondary cancers. No amount is "
-                      "\"safe,\" but low-to-no intake is low-risk."))
+    story.append(body("For cancer prevention, not drinking alcohol is best. Higher intake increases the risk of secondary cancers. "
+                      "If you drink, ask your care team whether alcohol is safe with your cancer history, liver health, and medicines."))
     story.append(spacer(6))
 
     story.append(sub("Sleep"))
-    story.append(body("Emerging research (2025) identifies sleep as a <b>modifiable survivorship factor</b>. Circadian disruption impairs "
-                      "DNA repair, immune function, and hormonal regulation — all relevant to recurrence risk. Aim for <b>7–9 hours nightly</b>, "
-                      "consistent sleep/wake times, limited screens before bed, and a cool, dark room. If you have persistent insomnia, ask "
-                      "your doctor about cognitive behavioral therapy for insomnia (CBT-I) — it's more effective than sleeping pills long-term."))
+    story.append(body("Good sleep supports energy, mood, memory, and daily function. Aim for consistent sleep and wake times, limited "
+                      "screens before bed, and a cool, dark room. Tell your care team if sleep trouble lasts more than a few weeks. "
+                      "Cognitive behavioral therapy for insomnia (CBT-I) teaches sleep skills and often works better than sleeping pills over time."))
 
     # ── SECTION 7: SEXUAL HEALTH & FERTILITY ────────────────────
-    story.append(section("Section 7: Sexual Health & Fertility"))
+    story.append(section("Section 7: Sexual Health &amp; Fertility"))
     story.append(body("<b>Sexual health is an important part of recovery that is often overlooked in clinic.</b> These effects are real, "
                       "common, and treatable. Bring this up with your care team."))
     story.append(spacer(6))
 
-    story.append(sub("For Women After Pelvic/Gynecologic Radiation"))
+    story.append(sub("For people with a vagina or uterus after pelvic radiation"))
     story.append(body("<b>Vaginal changes:</b> Dryness, stenosis (narrowing), reduced elasticity. These can make intercourse painful and "
                       "limit sexual function."))
     story.append(spacer(4))
-    story.append(body("<b>Management:</b> Vaginal dilators (start 2-4 weeks after RT, continue for years), vaginal moisturizers 2-3x/week, "
-                      "and lubricants during intercourse. Pelvic floor physical therapy is highly effective — ask for a referral."))
+    story.append(body("<b>Management:</b> After the tissue has healed, your care team may suggest a vaginal dilator or comfortable vaginal "
+                      "activity. A common example is 2\u20133 times each week after healing, but the start time, size, schedule, and length of "
+                      "use should be individualized. Never force the dilator. Stop and call your care team for severe or worsening pain, "
+                      "heavy or repeated bleeding, fever, or bad-smelling discharge. Ask your care team which vaginal moisturizer or lubricant "
+                      "is safe for you and how often to use it. Pelvic floor physical therapy may help; ask if a referral is right for you."))
     story.append(spacer(4))
-    story.append(body("<b>Premature menopause:</b> 20-42% experience menopause after pelvic RT (depending on age). Symptoms include hot "
-                      "flashes, mood swings, bone density loss. Discuss hormone replacement therapy (HRT) options with your oncologist and "
-                      "gynecologist."))
+    story.append(body("The chance of early menopause depends on your age, the area and dose of radiation, surgery, and other cancer "
+                      "treatments. Ask about hot flashes, vaginal symptoms, fertility, heart and bone health, and whether hormone or "
+                      "nonhormone treatment is safe for your cancer."))
     story.append(spacer(6))
 
-    story.append(sub("For Men After Pelvic Radiation"))
-    story.append(body("<b>Erectile dysfunction:</b> Occurs in ~50% of pelvic radiation survivors. Onset is usually gradual (6-24 months "
-                      "post-RT). May worsen before improving."))
-    story.append(spacer(4))
-    story.append(body("<b>Management:</b> PDE5 inhibitors (sildenafil/Viagra, tadalafil/Cialis) are effective. Vacuum devices are a "
-                      "non-medication option. Pelvic floor physical therapy helps. Be patient — recovery can take time."))
+    story.append(sub("For people with a penis or testes after pelvic radiation"))
+    story.append(body("Erection problems may begin slowly after pelvic treatment and may persist or worsen. Treatment can help. Some "
+                      "erection medicines can cause a dangerous blood-pressure drop with nitrate heart medicines. Ask your care team "
+                      "which options are safe for you and whether a urology or sexual-health referral would help."))
     story.append(spacer(6))
 
     story.append(sub("Fertility"))
-    story.append(body("If you didn't bank sperm or eggs before treatment and fertility is important to you, discuss options with reproductive "
-                      "endocrinology. <b>Women:</b> Ovarian function may recover, especially if <30 years old at treatment. Monitor with AMH "
-                      "and FSH testing. <b>Men:</b> Semen analysis 12+ months post-treatment."))
-    story.append(spacer(4))
-    story.append(body("<b>Pregnancy after RT:</b> Generally safe (typically wait 2 years). No increased birth defect risk. Discuss with your "
-                      "oncologist and OB/GYN."))
+    story.append(body("Fertility after treatment depends on your age, other cancer treatments, and the radiation dose to the ovaries, "
+                      "testes, uterus, or hormone-control areas of the brain. Fertility blood tests do not give a complete answer. Ask "
+                      "your care team for a fertility specialist if you want children now or later, or if you are unsure. There is no "
+                      "single rule to wait two years before pregnancy. Timing depends on your cancer, medicines, age, health, and the "
+                      "organs that received radiation. Radiation involving the uterus can raise the risk of miscarriage, early birth, and "
+                      "low birth weight. Ask your oncology team and a fertility or high-risk pregnancy specialist before trying to conceive "
+                      "or father a child. Ask your care team about birth control until pregnancy is safe for you."))
     story.append(spacer(6))
 
     story.append(callout("<b>If your care team hasn't asked about sexual health, bring it up yourself.</b> These issues are treatable, "
@@ -554,19 +529,21 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "follow-up costs, insurance gaps, lost wages during treatment, prescription costs."))
     story.append(spacer(6))
 
+    story.append(body("Financial-help programs change often and may have limited funds. Ask an oncology social worker or financial navigator "
+                      "to check current programs. An application does not guarantee help. You may qualify for workplace changes or medical "
+                      "leave, but the rules depend on your job, employer, and work history. Ask human resources about the process. Triage "
+                      "Cancer, the U.S. Department of Labor, and the Equal Employment Opportunity Commission offer free information about "
+                      "workplace rights."))
+    story.append(spacer(6))
+
     story.append(sub("Financial Resources"))
-    story.append(bullet("<b>CancerCare:</b> Grants $200-$5,000 for treatment-related costs. Call 1-800-813-4673"))
-    story.append(bullet("<b>Family Reach:</b> Emergency financial assistance, sliding scale based on income"))
+    story.append(bullet("<b>Family Reach:</b> Limited emergency help with non-medical costs; your care team applies for you"))
     story.append(bullet("<b>Triage Cancer:</b> Free legal and financial education for cancer patients"))
     story.append(bullet("<b>Hospital financial counselor:</b> Ask at your cancer center. They know about grants and programs you qualify for."))
     story.append(bullet("<b>Pharmaceutical patient assistance programs:</b> Free or discounted medications from drug manufacturers"))
     story.append(spacer(6))
 
-    story.append(sub("Insurance & Employment"))
-    story.append(bullet("<b>ADA (Americans with Disabilities Act):</b> Protects reasonable workplace accommodations. Request flexible hours, "
-                        "work-from-home, reduced workload."))
-    story.append(bullet("<b>FMLA (Family Medical Leave Act):</b> Up to 12 weeks unpaid leave for medical needs (job protected, health "
-                        "insurance continues)"))
+    story.append(sub("Insurance &amp; Employment"))
     story.append(bullet("<b>State-specific programs:</b> Some states offer paid family/medical leave. Check your state labor board."))
     story.append(bullet("<b>If uninsured:</b> Healthcare marketplace, Medicaid, hospital charity care programs"))
 
@@ -576,54 +553,58 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "you catch problems early, when they're most treatable."))
     story.append(spacer(6))
 
-    red_flag_data = [
-        ["New persistent pain in\ntreatment area",
-         "Could indicate late tissue changes, fibrosis, or secondary cancer. Contact your doctor."],
-        ["Cardiac symptoms\n(chest pain, shortness of breath,\npalpitations)",
-         "Especially concerning after chest/breast RT. Cardiac screening may be needed."],
-        ["Persistent cough or\nbreathing changes",
-         "Possible lung fibrosis or radiation pneumonitis after chest RT. Get evaluated."],
-        ["New lump or mass in\ntreatment field",
-         "Needs urgent imaging. Could be secondary malignancy."],
-        ["Worsening fatigue +\nweight gain + cold intolerance",
-         "Check thyroid function. Hypothyroidism is common and easily treatable."],
-        ["Bowel/bladder changes\nworsening over time",
-         "Late GI/GU effects after pelvic RT. Early evaluation helps."],
-        ["Bone pain or fracture\nwith minimal trauma",
-         "Possible insufficiency fracture. Imaging and bone health assessment recommended."],
-        ["Progressive difficulty\nswallowing",
-         "After H&N RT. May indicate stricture formation. Speech pathology evaluation available."],
-        ["Cognitive changes or\nmemory problems",
-         "After brain RT. Neuropsychological assessment available."],
-        ["Swelling (arm, leg, face)\n(Lymphedema)",
-         "Early intervention with physical therapy dramatically improves outcomes."],
+    phone_text = esc(cfg["phone"]) if cfg.get("phone") else "___________________________"
+    story.append(body("<b>Call 911 now</b> for new chest pressure, severe trouble breathing, signs of stroke, a first seizure, fainting, "
+                      "uncontrolled bleeding, or immediate danger from suicidal thoughts. <b>Call or text 988</b> if you may hurt yourself or "
+                      "cannot stay safe. <b>Go to the ER now</b> for a fever of 100.4\u00b0F (38.0\u00b0C) or higher if you are receiving "
+                      "chemotherapy with possible low white blood cells or shaking chills, or for sudden leg weakness / loss of bladder or "
+                      "bowel control. <b>Call your cancer team the same day</b> for a fever of 100.4\u00b0F (38.0\u00b0C) or higher (if not on "
+                      "chemotherapy and stable), a new lump, new weakness or numbness, worsening swallowing, blood in urine or stool, sudden "
+                      "swelling, severe new pain, or another symptom that is quickly getting worse. Discuss ongoing fatigue, sleep problems, "
+                      "sexual changes, mild swelling, bowel or bladder changes, memory concerns, anxiety, or low mood at follow-up (call "
+                      "sooner if they worsen). New symptoms usually do not mean cancer has returned. Your care team will decide which "
+                      f"evaluation you need. <b>Radiation oncology phone:</b> {phone_text}."))
+    story.append(spacer(6))
+
+    rf_rows = [
+        ["New chest pressure, severe trouble breathing, stroke signs, first seizure, fainting, or uncontrolled bleeding",
+         "Life-threatening emergency",
+         "Call 911"],
+        ["Suicidal thoughts or immediate risk of self-harm",
+         "Needs immediate crisis support",
+         "Call 911 for immediate danger; call or text 988"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher while on chemotherapy (possible low white blood cells) or with shaking chills; or new leg weakness / loss of bladder or bowel control",
+         "Possible serious infection (febrile neutropenia) or nerve compression",
+         "Go to ER now"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher (not on chemotherapy and stable), new lump, blood in urine or stool, worsening swallowing, sudden swelling, or severe new pain",
+         "Needs prompt evaluation to rule out infection, late effect, or recurrence",
+         "Call clinic same day"],
+        ["Ongoing fatigue, sleep trouble, sexual changes, mild swelling, memory concerns, anxiety, or low mood",
+         "Common survivorship issues with effective treatments",
+         "Discuss at follow-up (call sooner if worsening)"],
     ]
     story.append(table_red_flag(
-        ["Red Flag", "What It May Mean"],
-        red_flag_data,
-        col_widths=[2.1*inch, 4.6*inch],
+        ["Symptom", "Why It Matters", "Action"],
+        rf_rows,
+        col_widths=[2.35*inch, 2.65*inch, 1.70*inch],
     ))
     story.append(spacer(6))
 
-    story.append(callout("<b>Late effects are MANAGEABLE when caught early.</b> This is why lifelong follow-up matters. Don't ignore "
-                         "new symptoms — contact your doctor."))
-
     # ── SECTION 10: RECOMMENDED RESOURCES & PRODUCTS ────────────
-    story.append(section("Section 10: Recommended Resources & Products"))
+    story.append(section("Section 10: Recommended Resources &amp; Products"))
     story.append(spacer(6))
 
     resources_data = [
         ["Exercise", "Walking shoes (supportive)", "~$80-120"],
         ["Exercise", "Resistance bands set", "~$20"],
         ["Exercise", "Yoga mat", "~$20"],
-        ["Nutrition", "Mediterranean diet cookbook", "~$20"],
-        ["Nutrition", "High-protein shakes (Boost VHC)", "~$30-55"],
-        ["Skin Care", "SPF 50+ sunscreen", "~$12-15"],
-        ["Mental Health", "CancerCare counseling", "Free"],
+        ["Nutrition", "Nutrition information from an oncology dietitian", "Prices and availability change"],
+        ["Nutrition", "High-calorie nutrition drink, if your care team recommends one", "Prices and availability change"],
+        ["Skin Care", "Broad-spectrum sunscreen", "Prices and availability change"],
+        ["Mental Health", "CancerCare helpline and resource navigation", "Free"],
         ["Mental Health", "Cancer Support Community", "Free"],
-        ["Mental Health", "iConquerFear online program", "Free"],
-        ["Sexual Health", "Vaginal dilator set", "~$30-50"],
-        ["Sexual Health", "Vaginal moisturizer (Replens)", "~$15"],
+        ["Sexual Health", "Vaginal dilator, if your care team recommends one", "Prices and availability change"],
+        ["Sexual Health", "Nonhormonal vaginal moisturizer; ask your care team which product is safe for you", "Prices and availability change"],
         ["Organization", "Follow-up appointment tracker", "~$10"],
         ["Financial", "Hospital financial counselor", "Free"],
         ["Financial", "Triage Cancer resources", "Free"],
@@ -638,43 +619,63 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    header_parts = [esc(cfg["institution"])] if cfg.get("institution") else []
+    if cfg.get("specialty"):
+        header_parts.append(esc(cfg["specialty"]))
+    if header_parts:
+        story.append(sub(" \u2014 ".join(header_parts)))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
     story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc(cfg['phone'])}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
+    story.append(spacer(4))
+    story.append(bold("Life-threatening emergency: Call 911.  |  Mental health crisis: Call or text 988."))
     story.append(spacer(10))
-    story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
-    story.append(spacer(6))
-
-    story.append(sub("Survivorship & Support Resources (All Free or Low-Cost)"))
-    story.append(body("<b>CancerCare:</b> 1-800-813-4673 | Free counseling, financial assistance"))
-    story.append(body("<b>Cancer Support Community:</b> 1-888-793-9355 | Free support groups (virtual & in-person)"))
+    story.append(sub("Survivorship &amp; Support Resources (All Free or Low-Cost)"))
+    story.append(body("<b>CancerCare:</b> 1-800-813-4673 | Free phone resource navigation, limited financial assistance"))
+    story.append(body("<b>Cancer Support Community:</b> 1-888-793-9355 | Free support groups (virtual &amp; in-person)"))
     story.append(body("<b>American Cancer Society:</b> 1-800-227-2345 | Transportation, lodging, support programs"))
-    story.append(body("<b>National Association of Social Workers:</b> Find an oncology therapist near you"))
-    story.append(body("<b>iConquerFear:</b> Free online cognitive behavioral therapy for fear of recurrence"))
-    story.append(spacer(30))
+    story.append(body("<b>Oncology Social Worker:</b> Ask your cancer center for a referral to an oncology social worker or local therapist"))
+    story.append(spacer(10))
 
-    story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
-                            ParagraphStyle("closing", parent=ST["body"],
-                                           alignment=TA_CENTER, fontSize=9, leading=13,
-                                           textColor=GRAY_MED)))
+    sig_lines = []
+    if cfg.get("doctor_name"):
+        sig_lines.append(f"<b>{esc(cfg['doctor_name'])}</b>")
+    if cfg.get("specialty"):
+        sig_lines.append(esc(cfg["specialty"]))
+    _loc_parts = [esc(cfg["institution"])] if cfg.get("institution") else []
+    if cfg.get("locations"):
+        _loc_parts.append(esc(cfg["locations"]))
+    if _loc_parts:
+        sig_lines.append(" \u2014 ".join(_loc_parts))
+    sig_lines.append(f"Document Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}")
+    story.append(KeepTogether([
+        hr(),
+        Paragraph("<br/>".join(sig_lines),
+                  ParagraphStyle("closing", parent=ST["body"],
+                                 alignment=TA_CENTER, fontSize=9, leading=13,
+                                 textColor=GRAY_MED)),
+        spacer(8),
+        Paragraph("Radiation treatment is complete, but recovery and follow-up continue. Other cancer treatment may continue too. "
+                  "Survivorship care includes people who are cancer-free and people living with stable, recurrent, or metastatic "
+                  "cancer. Keep your treatment summary, report new or worsening symptoms, and stay connected with oncology and "
+                  "primary care.",
+                  ParagraphStyle("final", parent=ST["body"],
+                                 alignment=TA_CENTER, fontSize=11, leading=15,
+                                 textColor=TEAL, fontName="Helvetica-Bold")),
+    ]))
 
-    story.append(spacer(12))
-    story.append(Paragraph("<b>You have completed one of the most challenging experiences a person can face. Your treatment is behind you, "
-                           "but your care team is still here. Stay engaged with your follow-up, take care of your body and mind, and live fully.</b>",
-                            ParagraphStyle("final", parent=ST["body"],
-                                           alignment=TA_CENTER, fontSize=11, leading=15,
-                                           textColor=TEAL, fontName="Helvetica-Bold")))
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("survivorship")))
 
     # ── BUILD ────────────────────────────────────────────────
     doc = SimpleDocTemplate(

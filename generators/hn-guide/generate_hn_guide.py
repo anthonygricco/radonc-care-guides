@@ -8,17 +8,23 @@ from __future__ import annotations
 
 import sys
 import os
-from datetime import datetime
+from xml.sax.saxutils import escape as xml_escape
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
-from reportlab.lib.colors import HexColor, white, black
+from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
+    PageBreak, HRFlowable
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
+
+
+def esc(val) -> str:
+    return xml_escape(str(val or ""))
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -44,11 +50,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "3.1",
-    version_date  = "March 2026",
+    version       = "3.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -249,27 +255,33 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph("Supportive Care Guide", ST["cover_sub"]))
     story.append(spacer(30))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" — {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    _cover_inst = esc(cfg.get("institution", ""))
+    _cover_locs = esc(cfg.get("locations", ""))
+    if _cover_inst or _cover_locs:
+        _inst_line = f"{_cover_inst} \u2014 {_cover_locs}" if (_cover_inst and _cover_locs) else (_cover_inst or _cover_locs)
+        story.append(Paragraph(_inst_line, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based protocols from MASCC/ISOO, ASTRO, NCCN guidelines<br/>"
-                            "and recent clinical trials (ROMAN, EAT, DARS, MOM protocol studies)",
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
+    story.append(Paragraph("Patient guidance informed by MASCC/ISOO, ASTRO, and NCCN guidelines",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── WELCOME ─────────────────────────────────────────────
     story.append(section("Welcome to Week 1"))
-    opening = ("You are about to start a challenging but survivable journey. "
-               "The side effects of radiation are <b>cumulative</b> — they start slow "
-               "and build over 6–7 weeks, often peaking 1–2 weeks <i>after</i> treatment "
-               "ends before improving.")
+    opening = ("Side effects differ from person to person. They often build during treatment "
+               "and may get worse for a short time after radiation ends. Healing then happens "
+               "over weeks to months. Safe swallowing practice can help keep your throat muscles "
+               "working, but your plan may change during treatment. Your care team will check "
+               "you often and help if swallowing becomes harder.")
     story.append(body(opening))
     story.append(body("This guide contains the evidence-based protocols we use to protect "
                       "your skin, your swallowing ability, and your long-term health. "
@@ -282,7 +294,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
         ["The Setup",    "1–2",         "Minimal symptoms. Start all preventive routines NOW."],
         ["The Ramp Up",  "3–4",         "Sore throat begins. Saliva thickens. Skin turns pink."],
         ["The Peak",     "5–7",         "Pain and skin reaction are strongest. Lean on your team."],
-        ["Recovery", "3–6 post-RT", "Side effects may worsen before improving. Recovery varies by individual."],
+        ["Recovery", "1–6 weeks\npost-RT", "Side effects often worsen for 1–2 weeks before improving over weeks 2–6. Recovery varies by individual."],
     ]
     story.append(table_simple(
         ["Phase", "Weeks", "What to Expect"],
@@ -300,47 +312,32 @@ def build_guide(output_path: str, cfg: dict | None = None):
          "all side effects. Alcohol irritates healing tissue and causes dehydration. "
          "If you are still smoking: <b>tell us today.</b> We have resources to help you quit immediately."),
         ('2. Keep Swallowing (\u201cUse It or Lose It\u201d)',
-         "Even when it hurts, you must swallow daily. If you stop swallowing, your throat "
-         "muscles will stiffen with scar tissue (fibrosis), which may become difficult to reverse. "
-         "Do your swallowing exercises every day."),
+         "Keep your throat active in the way your speech-language pathologist says is safe. "
+         "Safe swallowing practice can help keep your throat muscles working, and stiffening "
+         "of the throat muscles (fibrosis) may be hard to reverse. Do not try water, food, or "
+         "a new exercise if you were told not to swallow. Follow your personal swallowing plan "
+         "(see Section 3)."),
         ("3. Protein is Repair",
-         "High-protein intake (1.2–1.5 g/kg body weight daily) is required to repair radiation "
-         "damage. Protein shakes, Greek yogurt, eggs, and fortified foods are your medicine right now."),
+         "High-protein intake (1.2–1.5 g/kg body weight daily) helps repair radiation damage. "
+         "Protein shakes, Greek yogurt, eggs, and fortified foods are your medicine right now. "
+         "Your dietitian sets your exact target."),
         ("4. Stay Ahead of Pain",
-         "Take your pain medications on schedule, not just when the pain gets severe. "
-         "Chasing pain is harder than preventing it."),
+         "Tell us when pain is starting to build, before it gets severe. Ask your care team "
+         "which pain medicines are safe for you and how to take them. Chasing pain is harder "
+         "than preventing it."),
     ]
     for title, txt in rules:
         story.append(Paragraph(title, ST["golden_rule"]))
         story.append(Paragraph(txt, ST["golden_body"]))
 
-    story.append(PageBreak())
-
     # ── SECTION 1: SKIN CARE ────────────────────────────────
     story.append(section("Section 1 — Skin Care"))
-    story.append(callout('The \u201cDecolonization\u201d Protocol \u2014 Recent clinical trials show that '
-                          'preventing bacterial infection is the key to avoiding severe skin breakdown.'))
-
-    story.append(sub("The Bacterial Decolonization Protocol"))
-    story.append(body("We use this routine to remove <i>Staphylococcus aureus</i> bacteria from your "
-                      "skin and nose. In a randomized clinical trial (Kost et al., <i>JAMA Oncology</i> 2023), "
-                      "this reduced severe skin reactions from 23% to <b>0%</b>."))
-    story.append(bold("We will prescribe these medications for you:"))
-    story.append(bullet("Mupirocin 2% ointment (for your nose)"))
-    story.append(bullet("Chlorhexidine 4% cleanser (body wash only — NOT for oral rinse)"))
-    story.append(spacer(4))
-    story.append(bold("The Schedule:"))
-    story.append(bullet("Before treatment starts: Use for 5 consecutive days"))
-    story.append(bullet("During treatment: Repeat the 5-day cycle every other week"))
-    story.append(spacer(4))
-    story.append(bold("Daily Instructions (during 5-day cycles):"))
-    story.append(numbered(1, "<b>Nose:</b> Apply a pea-sized amount of Mupirocin inside each nostril, "
-                             "2 times daily. Pinch nostrils together to spread."))
-    story.append(numbered(2, "<b>Body:</b> Wash with Chlorhexidine cleanser once daily, focusing on the "
-                             "neck and treatment area. Let it sit on skin for 1\u20132 minutes before rinsing."))
-    story.append(callout("<b>Important:</b> STOP Chlorhexidine washes if your skin breaks down (open sores, "
-                          "moist desquamation, blistering). Resume only when the skin has healed. "
-                          "Continue Mupirocin nasal ointment unless instructed otherwise."))
+    story.append(sub("Infection-Prevention Skin Care for Selected Patients"))
+    story.append(body("Routine germ-removal treatment is not needed for every person receiving "
+                      "head-and-neck radiation. Ask your care team whether you need any special "
+                      "infection-prevention skin care. Keep any prescribed cleanser away from your "
+                      "eyes, ears, nose, and mouth. Do not use it on open or wet skin unless your care "
+                      "team gives you specific instructions."))
 
     story.append(sub("Daily Skin Maintenance"))
     story.append(bullet("<b>Wash:</b> Lukewarm water with mild, fragrance-free soap (Dove Sensitive, Cetaphil). "
@@ -355,20 +352,15 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "<b>Tell your nurse immediately.</b> We may prescribe silver sulfadiazine cream, "
                       "hydrogel dressings, or Mepilex foam."))
 
-    story.append(sub("Topical Steroid Cream (Mometasone Furoate 0.1%)"))
-    story.append(body("A randomized trial (Liao et al., <i>Medicine</i> 2019) showed that applying "
-                      "mometasone furoate 0.1% cream once daily to the treatment area significantly "
-                      "reduced skin reaction severity, pain, and itch during H&amp;N radiotherapy."))
-    story.append(bold("How to use:"))
-    story.append(bullet("Apply a thin layer to the treatment area <b>once daily</b>, starting on the first day of radiation."))
-    story.append(bullet("Continue until 2 weeks after treatment ends, or until the skin breaks down (whichever comes first)."))
-    story.append(bullet("Do NOT apply to open wounds or broken skin."))
-    story.append(callout("Note: Your radiation oncologist will prescribe this if appropriate for your treatment plan. "
-                          "Not all patients need it — we will assess your individual risk."))
+    story.append(sub("Steroid Cream for Selected Patients"))
+    story.append(body("Some people at higher risk of a strong skin reaction may be prescribed a "
+                      "steroid cream. Ask your care team whether it is right for you and how to use it. "
+                      "Use it only on skin that is not open, wet, or infected. Stop and call your care "
+                      "team if the skin breaks down or becomes more painful."))
 
     story.append(sub("Long-Term Sun Protection"))
     story.append(body("Your treated skin will remain <b>permanently sun-sensitive</b>. "
-                      "Use SPF 45+ sunscreen on the treated area for life, or cover with clothing."))
+                      "Use broad-spectrum SPF 30 or higher sunscreen on the treated area for life, or cover with clothing."))
 
     # ── SECTION 2: MOUTH & THROAT CARE ──────────────────────
     story.append(section("Section 2 — Mouth &amp; Throat Care"))
@@ -386,9 +378,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(sub("The Probiotic Protocol (Optional)"))
     story.append(body('Some studies suggest oral probiotics (including <b>Streptococcus salivarius K12 / '
                       '\u201cBLIS K12\u201d</b>) may modestly reduce the severity of oral mucositis.'))
-    story.append(bullet("<b>Product example:</b> BLIS ThroatHealth K12 lozenges"))
-    story.append(bullet("<b>How to take:</b> Dissolve 1 lozenge slowly, 1–2x daily"))
-    story.append(bullet("<b>Timing:</b> Avoid eating/drinking for 30 minutes after"))
+    story.append(bullet("<b>Product type:</b> K12-strain oral probiotic lozenges — ask your care team "
+                        "for a specific recommendation"))
+    story.append(bullet("<b>How to take:</b> Follow the product label and your care team's advice. "
+                        "<b>Safety note:</b> Do not start probiotics on your own if your white blood cell "
+                        "counts are low (neutropenia) or if you have a central line — ask your care team first."))
     story.append(callout("Evidence update: A 2024 meta-analysis of 8 randomized trials (Lin et al., Microbial "
                           "Pathogenesis, 691 patients) found probiotics significantly reduced severe oral mucositis "
                           "(40% reduction, p=0.0002), though not overall mucositis incidence. Multi-strain "
@@ -406,12 +400,14 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Photobiomodulation (Low-Level Laser Therapy)"))
     story.append(body("<b>Photobiomodulation (PBM)</b> — also called low-level laser therapy (LLLT) — "
-                      "is applied directly to the oral mucosa before or after radiation and has strong evidence "
-                      "for reducing mucositis severity. MASCC/ISOO guidelines recommend it."))
+                      "is applied directly to the oral mucosa by trained staff to help prevent mouth sores "
+                      "during head-and-neck radiation. MASCC/ISOO guidelines recommend it for prevention when "
+                      "a tested protocol is followed."))
     story.append(callout("<b>Availability note:</b> PBM is NOT widely available. The equipment is expensive "
                           "and requires trained staff, so most community centers do not offer it. "
                           "Ask your team if it is available at your center. If not, focus on the other "
-                          "high-yield interventions above \u2014 they are equally important."))
+                          "high-yield interventions above (salt/soda rinses, oral hygiene, pain control, "
+                          "nutrition, and safe swallowing exercises)."))
 
     story.append(section("Pain Relief"))
     story.append(body("Pain from H&amp;N radiation is real and expected. It is <b>not a sign of weakness</b> "
@@ -421,14 +417,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(sub("The Pain Ladder"))
     pain_data = [
         ["Mild\n(Weeks 1\u20132)",     "Minor soreness",
-         "Tylenol (acetaminophen) 500\u2013"
-         "1000 mg every 6 hours, scheduled."],
+         "Ask your care team which medicines are safe for you and how to take them."],
         ["Moderate\n(Weeks 3\u20135)",  "Pain with\nswallowing",
-         "Magic Mouthwash or Poor Man\u2019s "
-         "MW (see below): swish 5\u201310 mL, "
-         "15 min before meals. Gabapentin "
-         "300\u2013900 mg at bedtime for "
-         "nerve-type (burning/tingling) pain. Higher doses (up to 3600 mg/day) may be used."],
+         "Call your care team if pain is not controlled."],
         ["Severe\n(Weeks 5\u20137+)",   "Cannot swallow\nliquids",
          "Opioid pain medications (liquid "
          "formulations available). Call us \u2014 "
@@ -441,10 +432,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
     ))
     story.append(spacer(4))
     story.append(bold("Key principles:"))
-    story.append(bullet("<b>Stay ahead of pain.</b> Take meds on a schedule, not just when pain spikes. "
-                        "Chasing pain is always harder than preventing it."))
-    story.append(bullet("<b>Time it around meals.</b> Take pain meds or swish mouthwash 15\u201330 minutes "
-                        "before eating so you can actually get food down."))
+    story.append(body("Ask your care team which medicines are safe for you and how to take them. "
+                      "Do not raise a dose or start a new medicine on your own. Some pain medicines "
+                      "can make swallowing less safe or cause sleepiness, dizziness, falls, or "
+                      "constipation. Do not eat or drink while your mouth or throat is numb. Call "
+                      "your care team if pain, nausea, or constipation is not controlled."))
     story.append(bullet("<b>Report pain honestly.</b> We adjust your regimen at every visit. "
                         "If you are skipping meals because of pain, tell us immediately."))
 
@@ -455,55 +447,38 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Viscous Lidocaine 2%</b> (prescription) \u2014 numbs the throat"))
     story.append(bullet("<b>Mylanta or Maalox</b> (over-the-counter) \u2014 coats and soothes"))
     story.append(spacer(2))
-    story.append(body("<b>How to use:</b> Mix equal amounts (e.g. 5 mL each). Swish gently for "
-                      "1\u20132 minutes, coating all sore areas. Spit (do not swallow unless directed). "
-                      "Use 15\u201330 minutes before meals, up to 4\u20136 times daily."))
-    story.append(callout("Your doctor will prescribe viscous lidocaine 2%. Mylanta/Maalox is available "
+    story.append(body("If your care team prescribes viscous lidocaine, do not eat for 60 minutes "
+                      "after you use it. Mouth and throat numbness can make swallowing less safe."))
+    story.append(callout("Your care team may prescribe viscous lidocaine 2%. Mylanta/Maalox is available "
                           "at any pharmacy without a prescription. Some formulations add liquid Benadryl "
                           "(diphenhydramine) as a third ingredient \u2014 ask your team."))
 
-    story.append(sub("Topical Morphine 0.2% Mouthwash (If Prescribed)"))
-    story.append(body("For patients with severe mucositis pain unresponsive to standard mouthwashes, "
-                      "your team may prescribe <b>topical morphine 0.2% mouthwash</b>. This is applied "
-                      "directly to the oral mucosa and has shown benefit in clinical studies for reducing "
-                      "mucositis pain with minimal systemic absorption. MASCC/ISOO guidelines suggest this "
-                      "as an option for refractory oral mucositis pain."))
-    story.append(callout("<b>Note:</b> This is a specialized compounded medication and may not be available "
-                          "at all pharmacies. Your care team will arrange this if appropriate."))
-
-    story.append(sub("Constipation Warning"))
-    story.append(body("If you are taking opioid pain medications, <b>you will become constipated</b>. "
-                      "This is not a maybe \u2014 it happens to nearly everyone. Start a stool softener "
-                      "(Colace/docusate) and a gentle laxative (MiraLAX/Senna) the same day you start opioids. "
-                      "Do not wait until you are already constipated."))
-
     # ── SECTION 3: SWALLOWING EXERCISES ─────────────────────
     story.append(section('Section 3 \u2014 Swallowing Exercises (\u201cPre-Hab\u201d)'))
-    story.append(body("Your Speech-Language Pathologist will teach you these. "
-                      "Practice them <b>3 times daily</b>."))
-    story.append(sub("Why This Matters"))
-    story.append(body("If you stop swallowing during treatment, your throat muscles will stiffen "
-                      "with scar tissue (fibrosis). This can cause <b>permanent swallowing problems</b> "
-                      "requiring a feeding tube for life."))
+    story.append(body("Follow your personal swallowing plan. Keep your throat active in the way your "
+                      "speech-language pathologist says is safe. Do not try water, food, or a new "
+                      "exercise if you were told not to swallow. Stop and call your care team if you "
+                      "cough, choke, have a wet or gurgly voice, or feel short of breath when eating "
+                      "or drinking."))
 
     exercises = [
         ("Exercise 1 — Effortful Swallow", [
-            "Take a small sip of water (or just saliva).",
+            "Use the liquid or saliva your speech-language pathologist says is safe.",
             "Swallow as hard as you can, squeezing all your throat muscles.",
             "Imagine you are trying to swallow a whole grape.",
-            "Repeat 10 times, 3 times daily.",
+            "Repeat as directed by your speech-language pathologist.",
         ]),
         ("Exercise 2 — Masako Maneuver (Tongue-Hold Swallow)", [
             "Gently hold the tip of your tongue between your front teeth.",
             "Keep your tongue in place and swallow.",
             "You will feel your throat muscles working harder than normal.",
-            "Repeat 10 times, 3 times daily.",
+            "Repeat as directed by your speech-language pathologist.",
         ]),
         ("Exercise 3 — Mendelsohn Maneuver", [
             "Swallow normally, but when your Adam's apple rises to its highest point…",
             "Hold it there for 2–3 seconds by squeezing your throat muscles.",
             "Then relax and let it drop.",
-            "Repeat 10 times, 3 times daily.",
+            "Repeat as directed by your speech-language pathologist.",
         ]),
     ]
     for title, steps in exercises:
@@ -523,7 +498,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
         "Open your mouth as wide as possible.",
         "Hold for 5 seconds.",
         "Close and relax.",
-        "Repeat 10 times, 3 times daily.",
+        "Repeat as often as your care team or therapist recommends.",
     ], 1):
         story.append(numbered(i, s))
 
@@ -544,30 +519,32 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 5: NUTRITION ────────────────────────────────
     story.append(section("Section 5 — Nutrition &amp; Hydration"))
-    story.append(body("The <b>EAT Trial</b> showed that patients who focused on nutrition had "
-                      "better 5-year survival. Food is medicine."))
+    story.append(body("Meet with a cancer dietitian before treatment and regularly during radiation. "
+                      "Your calorie, protein, and fluid goals depend on your weight, swallowing, kidneys, "
+                      "blood sugar, and treatment. Call early if eating or tube feeding is getting harder; "
+                      "do not wait for a large weight loss."))
 
     story.append(sub("The Rules"))
-    story.append(numbered(1, "<b>Protein first.</b> Every meal should include protein. "
-                             "Aim for <b>30 kcal/kg/day</b> total calories and <b>1.2–1.5 g/kg/day</b> protein (per ASPEN 2026 cancer nutrition guidelines)."))
-    story.append(numbered(2, '<b>Soft &amp; moist textures.</b> Think \u201cfork-mashable\u201d: scrambled eggs, '
+    story.append(numbered(1, '<b>Soft &amp; moist textures.</b> Think \u201cfork-mashable\u201d: scrambled eggs, '
                              "Greek yogurt, mashed potatoes, oatmeal, smoothies, cream soups."))
-    story.append(numbered(3, "<b>Avoid irritants:</b> Spicy, acidic (tomatoes, citrus), crunchy "
+    story.append(numbered(2, "<b>Avoid irritants:</b> Spicy, acidic (tomatoes, citrus), crunchy "
                              "(chips, toast), and very hot foods."))
-    story.append(numbered(4, "<b>Small, frequent meals.</b> 6 small meals are easier than 3 large ones."))
+    story.append(numbered(3, "<b>Small, frequent meals.</b> 6 small meals are easier than 3 large ones."))
 
     story.append(sub("Weight Tracking"))
     story.append(body("<b>Weigh yourself weekly</b>, same day, same time, same clothing. "
-                      "Write it down. Report any loss of <b>5+ pounds in a week</b> to your care team immediately. "
-                      "Weight loss during H&amp;N RT is expected \u2014 but rapid loss signals we need to intervene "
+                      "Write it down. <b>If you are losing weight quickly or cannot eat, call your care team right away.</b> "
+                      "Weight loss during H&amp;N RT is common \u2014 but rapid loss signals we need to intervene early "
                       "(supplement shakes, PEG tube discussion, IV fluids)."))
     story.append(callout("<b>Pro tip:</b> Before treatment starts, spend a weekend batch-cooking and freezing "
                           "soft, high-protein meals (soups, stews, mac &amp; cheese, smoothie packs). "
                           "You will not feel like cooking during weeks 4\u20137. Your future self will thank you."))
 
     story.append(sub("Hydration Goals"))
-    story.append(bullet("<b>Baseline:</b> 64 oz (2 liters) of water daily — this is your FLOOR."))
-    story.append(bullet("<b>If on Cisplatin chemotherapy:</b> Aim for 3 liters (100 oz) daily."))
+    story.append(body("Your fluid goal is personal. Ask your care team how much fluid to drink or put "
+                      "through your tube. Do not force extra fluid if you have a fluid limit, heart "
+                      "trouble, kidney trouble, or low sodium. Call for very dark urine, much less urine, "
+                      "dizziness, confusion, swelling, shortness of breath, or trouble keeping fluids down."))
 
     story.append(sub("Supplements &amp; Shakes"))
     story.append(body("If you cannot finish meals, nutritional shakes are your lifeline. "
@@ -589,29 +566,26 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "or you cannot swallow enough to stay hydrated, we may place a <b>PEG tube</b> "
                       "(percutaneous endoscopic gastrostomy) \u2014 a small tube through your abdominal wall "
                       "into your stomach."))
+    story.append(body("Feeding tubes are not all cared for in the same way. Follow the written plan "
+                      "from the team that placed your tube. Do not turn, push, or pull the tube unless "
+                      "they taught you to do so. Ask your care team what may safely go through your tube. "
+                      "If the tube comes out, cover the site and call the tube team right away because "
+                      "the opening can start to close within hours."))
 
     story.append(sub("Daily Care"))
     story.append(numbered(1, "<b>Clean the site:</b> Wash around the tube with warm water and mild soap "
                              "daily. Pat dry. Check for redness, swelling, or drainage."))
-    story.append(numbered(2, "<b>Flush the tube:</b> Flush with 30\u201360 mL of warm water before and after "
-                             "every feeding, and after every medication. This prevents clogging."))
-    story.append(numbered(3, "<b>Rotate the tube:</b> Gently rotate the external bumper 360\u00b0 once daily "
-                             "to prevent the tube from embedding in the skin."))
-    story.append(numbered(4, "<b>Secure the tube:</b> Tape it to your abdomen to prevent pulling or dislodging."))
+    story.append(numbered(2, "<b>Flush the tube:</b> Flush your tube using the exact water amount and schedule "
+                             "your tube-care team gave you (different tube types need different flush volumes)."))
+    story.append(numbered(3, "<b>Secure the tube:</b> Tape it to your abdomen to prevent pulling or dislodging."))
 
     story.append(sub("Feeding Tips"))
     story.append(bullet("Sit upright (at least 30\u00b0) during feeding and for 30\u201360 minutes after."))
     story.append(bullet("Infuse formula slowly. Rushing causes cramping, nausea, and diarrhea."))
-    story.append(bullet("Use only commercial formulas (Jevity, Osmolite, etc.) or those prescribed by your dietitian."))
-    story.append(bullet("<b>Do NOT put blended food</b> through the tube unless specifically instructed \u2014 it clogs."))
-
-    story.append(sub("Critical Rule: Keep Swallowing"))
-    story.append(body("<b>A PEG tube is a bridge, not a replacement for your mouth.</b> You MUST continue "
-                      "swallowing exercises and attempt oral intake daily (even if it is just sips of water). "
-                      "Patients who stop swallowing entirely are much harder to wean off the tube."))
 
     story.append(sub("When to Call"))
-    story.append(bullet("Tube falls out or is pulled out \u2014 <b>come in immediately</b> (the hole can close within hours)"))
+    story.append(bullet("Tube falls out or is pulled out \u2014 <b>cover the site and call the tube team right away</b> "
+                        "(the opening can start to close within hours)"))
     story.append(bullet("Redness, pus, or foul odor around the tube site"))
     story.append(bullet("Persistent nausea, vomiting, or abdominal distension after feeds"))
     story.append(bullet("Tube is clogged and will not flush"))
@@ -620,8 +594,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(section("Section 6 \u2014 Dry Mouth, Taste Changes &amp; Thick Secretions"))
 
     story.append(sub("Thick Secretions (Weeks 3\u20134)"))
-    story.append(body("Your saliva will first become <b>thick, sticky, and ropy</b> \u2014 sometimes with "
-                      "small amounts of blood (this is normal). This is one of the most annoying side effects."))
+    story.append(body("Your saliva may become thick and sticky around weeks 3\u20134. "
+                      "A tiny streak of blood may come from dry or irritated tissue, but new, repeated, "
+                      "or increasing bright-red blood needs a same-day call to your care team. Call 911 "
+                      "for heavy or pulsing bleeding, blood filling the mouth, fainting, severe weakness, "
+                      "or trouble breathing. Sit upright, lean forward, and do not drive yourself."))
     story.append(bullet("<b>Salt/soda rinse</b> loosens thick secretions. Rinse frequently."))
     story.append(bullet("<b>Flat diet ginger ale</b> \u2014 swish and gargle. Many patients find this breaks up "
                         "the thick mucus better than water."))
@@ -662,16 +639,20 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Use a humidifier at night. Avoid dry, forced-air environments when possible."))
 
     # ── SECTION 7: CHEMOTHERAPY ─────────────────────────────
-    story.append(section("Section 7 — If You Are Receiving Chemotherapy (Cisplatin)"))
-    story.append(callout("If you are receiving concurrent chemotherapy, these additional precautions apply."))
+    story.append(section("Section 7 — If You Are Receiving Chemotherapy or Immunotherapy"))
+    story.append(callout("Some people now receive immunotherapy (such as pembrolizumab) before surgery, "
+                          "during radiation after surgery, and afterward. <b>Call 911 or seek emergency care "
+                          "right away</b> for trouble breathing, chest pain, fainting, or sudden severe muscle "
+                          "weakness, drooping eyelids, or double vision. <b>Call your care team the same day</b> "
+                          "for new diarrhea, yellow skin or eyes, dark urine, a severe rash, new confusion, or "
+                          "worsening cough or weakness. These may be immune side effects \u2014 do not try to "
+                          "treat them on your own."))
 
     story.append(sub("Hydration is Critical"))
-    story.append(body("Cisplatin is <b>toxic to your kidneys</b>. You must drink at least <b>3 liters "
-                      "of fluid daily</b> on chemo days and the day after."))
+    story.append(body("Follow the personal hydration plan your care team gave you."))
 
     story.append(sub("Nausea Prevention"))
-    story.append(body("Take your anti-nausea medications (Zofran, Compazine, Emend) <b>on schedule</b>, "
-                      "not just when you feel sick."))
+    story.append(body("Call your care team if nausea is not controlled."))
 
     story.append(sub("Hearing Changes (Ototoxicity)"))
     story.append(body("Cisplatin can damage hearing. <b>Tell us immediately</b> if you notice ringing "
@@ -718,27 +699,59 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # ── SECTION 9: RED FLAGS ────────────────────────────────
     story.append(PageBreak())
     story.append(section("Section 9 — Red Flags: When to Call Us"))
-    story.append(bold("Call us immediately if you experience any of the following:"))
+    story.append(bold("Call 911 right away for trouble breathing, noisy or squeaky breathing (stridor), "
+                      "rapidly worsening neck or throat swelling, coughing or vomiting bright red blood or "
+                      "heavy mouth/neck bleeding, inability to swallow saliva (drooling), chest pain, or "
+                      "fainting. Go to the ER now if you are on chemotherapy with known or possible low "
+                      "white blood cells (neutropenia) and have a fever of 100.4\u00b0F (38.0\u00b0C) or higher, "
+                      "shaking chills, or feel very ill \u2014 tell them you are on chemotherapy. Call our clinic "
+                      "the same day for the remaining symptoms below. The Action column tells you which."))
     story.append(spacer(4))
 
     red_flags = [
-        ["Fever over 100.4°F",              "May indicate infection requiring antibiotics"],
-        ["Unable to swallow liquids",        "Risk of severe dehydration"],
-        ["Stridor (squeaky breathing)",      "Airway swelling — EMERGENCY"],
-        ["Rapid neck swelling",              "Could indicate bleeding or infection"],
-        ["No urination in 8+ hours",         "Severe dehydration"],
-        ["Uncontrolled pain",                "We have stronger options available"],
-        ["Bright red bleeding (>1 tbsp)",    "May need evaluation"],
-        ["New hearing loss / ringing",       "Ototoxicity — may need dose adjustment"],
-        ["Fever + cough + choking",          "Possible aspiration pneumonia"],
-        ["Jaw \"locking\"",                  "Severe trismus developing"],
+        ["Stridor (noisy/squeaky breathing) or trouble breathing",
+         "Airway swelling \u2014 life-threatening emergency",
+         "Call 911"],
+        ["Heavy mouth/neck bleeding, or coughing/vomiting bright red blood",
+         "Risk of serious bleeding (for small repeated streaks, call clinic same day)",
+         "Call 911 / Go to ER now"],
+        ["Rapidly worsening neck or throat swelling",
+         "Could indicate bleeding, airway swelling, or infection",
+         "Call 911 / Go to ER now"],
+        ["Unable to swallow saliva (drooling)",
+         "Risk of airway compromise or severe dehydration",
+         "Call 911 / Go to ER now"],
+        ["Chest pain or fainting",
+         "Possible heart, breathing, or severe dehydration emergency",
+         "Call 911"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher",
+         "May indicate infection requiring urgent evaluation or antibiotics",
+         "Go to ER now if on chemo with possible neutropenia or chills; otherwise call clinic same day"],
+        ["Fever + cough + choking while eating or drinking",
+         "Possible aspiration pneumonia",
+         "Go to ER now if short of breath or chills; otherwise call clinic same day"],
+        ["Unable to swallow liquids, or no urination in 8+ hours",
+         "Risk of severe dehydration \u2014 may need IV fluids",
+         "Call clinic same day (Go to ER if dizzy or confused)"],
+        ["Uncontrolled pain",
+         "Stronger options and liquid formulations are available",
+         "Call clinic same day"],
+        ["New hearing loss or ringing in ears",
+         "Possible cisplatin ototoxicity \u2014 may need dose adjustment",
+         "Call clinic same day"],
+        ['Jaw "locking"',
+         "Severe trismus developing \u2014 needs early therapy",
+         "Call clinic same day"],
     ]
     rf_table = Table(
         [[Paragraph("Symptom", ST["red_flag_header"]),
-          Paragraph("Why It Matters", ST["red_flag_header"])]] +
-        [[Paragraph(s, ST["table_cell_bold"]), Paragraph(w, ST["table_cell"])]
-         for s, w in red_flags],
-        colWidths=[2.8*inch, 3.9*inch],
+          Paragraph("Why It Matters", ST["red_flag_header"]),
+          Paragraph("Action", ST["red_flag_header"])]] +
+        [[Paragraph(s, ST["table_cell_bold"]),
+          Paragraph(w, ST["table_cell"]),
+          Paragraph(a, ST["table_cell_bold"])]
+         for s, w, a in red_flags],
+        colWidths=[1.85*inch, 2.85*inch, 2.0*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -764,9 +777,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "We will check your TSH every 6–12 months for life."))
 
     story.append(sub("Dental Care (CRITICAL)"))
-    story.append(body("Your risk of radiation cavities is <b>lifelong</b>. Continue fluoride trays "
-                      "daily — forever. See your dentist every 3–4 months. <b>NEVER have a tooth "
-                      "extracted without calling us first.</b>"))
+    story.append(body("See a dentist experienced with head-and-neck radiation before treatment starts. "
+                      "Your risk of radiation cavities is <b>lifelong</b>. Continue prescription topical "
+                      "fluoride long term as your dentist directs, and see your dentist regularly "
+                      "(typically every 3–6 months). <b>NEVER have a tooth extracted without calling us first.</b>"))
 
     story.append(sub("Lymphedema &amp; Fibrosis"))
     story.append(body("Radiation can cause swelling (lymphedema) and tissue stiffening (fibrosis) in the "
@@ -783,87 +797,55 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── RECOMMENDED PRODUCTS ───────────────────────────────
     story.append(section("Recommended Products"))
-    story.append(body("Below are commonly recommended products. These are suggestions, not endorsements — "
-                      "equivalent brands work fine. Links are provided for convenience."))
-    story.append(spacer(4))
-
-    products = [
-        ["Skin Care", "Aquaphor Healing Ointment",  "~$12",
-         "amazon.com/s?k=Aquaphor+Healing+Ointment"],
-        ["Skin Care", "Eucerin Original (lighter option)", "~$10",
-         "amazon.com/s?k=Eucerin+Original+Healing+Cream"],
-        ["Oral Care", "Biotene Dry Mouth Spray",    "~$8",
-         "amazon.com/s?k=Biotene+Dry+Mouth+Spray"],
-        ["Oral Care", "XyliMelts Dry Mouth Discs",  "~$12",
-         "amazon.com/s?k=XyliMelts+Dry+Mouth+Discs"],
-        ["Oral Care", "Mylanta (for mouthwash mix)", "~$10",
-         "amazon.com/s?k=Mylanta+Antacid"],
-        ["Probiotics", "BLIS ThroatHealth K12",      "~$25",
-         "amazon.com/s?k=BLIS+ThroatHealth+K12"],
-        ["Trismus",   "OraStretch Press (budget)",   "~$150",
-         "craniorehab.com/orastretch-press"],
-        ["Trismus",   "TheraBite (if insured)",      "~$400+",
-         "amazon.com/s?k=TheraBite+Jaw+Rehabilitation"],
-        ["Nutrition", "Boost VHC (530 cal/8 oz)",    "~$55/27pk",
-         "amazon.com/s?k=Boost+VHC+Very+High+Calorie"],
-        ["Nutrition", "Ensure Max Protein (30g)",    "~$28/12pk",
-         "amazon.com/s?k=Ensure+Max+Protein+30g"],
-    ]
-    prod_table = Table(
-        [[Paragraph("Category", ST["table_header"]),
-          Paragraph("Product", ST["table_header"]),
-          Paragraph("Cost", ST["table_header"]),
-          Paragraph("Link", ST["table_header"])]] +
-        [[Paragraph(cat, ST["table_cell_bold"]),
-          Paragraph(prod, ST["table_cell"]),
-          Paragraph(cost, ST["table_cell"]),
-          Paragraph(link, ST["table_cell"])]
-         for cat, prod, cost, link in products],
-        colWidths=[0.95*inch, 2.2*inch, 0.75*inch, 2.8*inch],
-        repeatRows=1,
-    )
-    prod_table.setStyle(TableStyle([
-        ("BACKGROUND",  (0, 0), (-1, 0), TEAL),
-        ("TEXTCOLOR",   (0, 0), (-1, 0), WHITE),
-        ("GRID",        (0, 0), (-1, -1), 0.5, HexColor("#CCCCCC")),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, TEAL_LIGHT]),
-        ("VALIGN",      (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING",(0, 0), (-1, -1), 8),
-        ("TOPPADDING",  (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING",(0, 0),(-1, -1), 5),
-    ]))
-    story.append(prod_table)
-    story.append(spacer(6))
-    story.append(callout("Prescriptions (Mupirocin, Chlorhexidine, Mometasone, Magic Mouthwash, Gabapentin) "
-                          "will be sent to your pharmacy by your care team."))
+    story.append(body("Product names in this guide are examples only. Ask your care team which type of skin "
+                      "moisturizer, dry-mouth product, nutrition drink, or jaw-stretch device fits "
+                      "your needs and budget. Prices and online links change, so check current "
+                      "prices and coverage before you buy."))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _hdr_inst = esc(cfg.get("institution", ""))
+    _hdr_spec = esc(cfg.get("specialty", ""))
+    if _hdr_inst or _hdr_spec:
+        _hdr = f"{_hdr_inst} — {_hdr_spec}" if (_hdr_inst and _hdr_spec) else (_hdr_inst or _hdr_spec)
+        story.append(sub(_hdr))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
     story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
-    story.append(spacer(10))
-    story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
+    _phone_text = esc(cfg["phone"]) if cfg.get("phone") else "___________________________"
+    story.append(body(f"Radiation oncology: {_phone_text}. "
+                      "Medical oncology or infusion center: ________. Dietitian: ________. "
+                      "Speech-language pathologist: ________. For severe breathing trouble, heavy "
+                      "bleeding, fainting, or another life-threatening emergency, call 911."))
 
     story.append(spacer(30))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    _c_inst = esc(cfg.get("institution", ""))
+    _c_locs = esc(cfg.get("locations", ""))
+    _loc = f"{_c_inst} \u2014 {_c_locs}" if (_c_inst and _c_locs) else (_c_inst or _c_locs)
+    _closing_lines = []
+    if cfg.get("doctor_name"):
+        _closing_lines.append(f"<b>{esc(cfg['doctor_name'])}</b>")
+    if cfg.get("specialty"):
+        _closing_lines.append(esc(cfg["specialty"]))
+    if _loc:
+        _closing_lines.append(_loc)
+    _closing_lines.append(f"Document Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}")
+    story.append(Paragraph("<br/>".join(_closing_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("hn")))
 
     # ── BUILD ───────────────────────────────────────────────
     doc = SimpleDocTemplate(

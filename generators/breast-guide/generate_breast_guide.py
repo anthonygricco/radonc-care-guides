@@ -8,17 +8,23 @@ from __future__ import annotations
 
 import sys
 import os
-from datetime import datetime
+from xml.sax.saxutils import escape as xml_escape
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
-from reportlab.lib.colors import HexColor, white, black
+from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
+    PageBreak, HRFlowable
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
+
+
+def esc(val) -> str:
+    return xml_escape(str(val or ""))
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -44,11 +50,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -72,11 +78,13 @@ def make_styles():
     )
     s["section_title"] = ParagraphStyle(
         "section_title", fontName="Helvetica-Bold", fontSize=18,
-        leading=24, textColor=NAVY, spaceBefore=18, spaceAfter=8,
+        leading=24, textColor=NAVY, spaceBefore=14, spaceAfter=6,
+        keepWithNext=True,
     )
     s["subsection"] = ParagraphStyle(
         "subsection", fontName="Helvetica-Bold", fontSize=13,
-        leading=17, textColor=TEAL, spaceBefore=14, spaceAfter=4,
+        leading=17, textColor=TEAL, spaceBefore=12, spaceAfter=4,
+        keepWithNext=True,
     )
     s["body"] = ParagraphStyle(
         "body", fontName="Helvetica", fontSize=10.5,
@@ -247,39 +255,48 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph("Supportive Care Guide", ST["cover_sub"]))
     story.append(spacer(30))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" — {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    _cover_inst = esc(cfg.get("institution", ""))
+    _cover_locs = esc(cfg.get("locations", ""))
+    if _cover_inst or _cover_locs:
+        _inst_line = f"{_cover_inst} \u2014 {_cover_locs}" if (_cover_inst and _cover_locs) else (_cover_inst or _cover_locs)
+        story.append(Paragraph(_inst_line, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based protocols from ASTRO, NCCN guidelines,<br/>"
-                            "and recent clinical trials on breast cancer radiotherapy",
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
+    story.append(Paragraph("Patient guidance informed by ASTRO and NCCN guidelines<br/>"
+                            "and published breast cancer radiotherapy trials",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── WELCOME ─────────────────────────────────────────────
     story.append(section("Welcome to Your Breast Radiation Journey"))
     opening = ("You are about to start a challenging but manageable treatment. "
-               "Breast radiation is usually <b>3\u20136 weeks</b> of daily treatments, and most patients "
-               "tolerate it better than H&amp;N or pelvic radiation. However, <b>skin care</b> is critical — "
-               "your breast skin WILL react, and prevention is far easier than treatment.")
+               "Breast radiation may be as short as five treatments over one week (ultra-hypofractionated, "
+               "such as FAST-Forward schedules for selected patients). Many courses take about three weeks "
+               "(moderately hypofractionated), and some take 5 to 6 weeks when regional lymph nodes or a "
+               "boost are included. Your schedule depends on the area treated, lymph-node treatment, your "
+               "surgery, reconstruction, and other details of your plan. Ask your radiation doctor how many "
+               "treatments you will have and why.")
     story.append(body(opening))
-    story.append(body("This guide contains evidence-based protocols to protect your skin, prevent arm complications, "
-                      "and optimize your long-term recovery. <b>Read it. Follow it. Ask questions.</b>"))
+    story.append(body("This guide contains guidance informed by oncology guidelines to protect your skin, support arm "
+                      "mobility, and optimize your long-term recovery. <b>Read it. Follow it. Ask questions.</b>"))
     story.append(spacer(6))
 
     # Timeline table
-    story.append(sub("The Treatment Timeline"))
+    story.append(sub("The Treatment Timeline (Timing Varies by Your Schedule)"))
     timeline_data = [
-        ["Setup Phase",      "1\u20132 weeks",    "Minimal symptoms. Start skin care NOW. Setup imaging."],
-        ["Ramp-Up Phase",    "2\u20133 weeks",    "Breast skin turns pink. Mild fatigue begins."],
-        ["Peak Phase",       "Last 1\u20132 weeks", "Skin reaction strongest. May feel warm, tender."],
-        ["Recovery Phase",   "2\u20134 weeks post", "Skin begins healing. Fatigue improves. Firmness may persist."],
+        ["Setup Phase",      "Early\ntreatments",      "Minimal symptoms. Start skin care NOW. Setup imaging."],
+        ["Ramp-Up Phase",    "Mid-to-late\ntreatments", "Breast skin turns pink or darker. Mild fatigue begins."],
+        ["Peak Phase",       "End of RT to\n1\u20132 wks after", "Skin reaction strongest. May feel warm, tender, or peel."],
+        ["Recovery Phase",   "2\u20134+ weeks\nafter RT", "Skin begins healing. Fatigue improves. Firmness may persist."],
     ]
     story.append(table_simple(
         ["Phase", "Timeline", "What to Expect"],
@@ -293,15 +310,16 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     rules = [
         ("1. Skin Care is Everything",
-         "Your breast skin will react to radiation. <b>Moisturize early and often.</b> "
-         "Prevention is far easier than treating skin breakdown. The inframammary fold (under the breast) is "
-         "the most sensitive area — keep it dry and protected."),
+         "Skin changes are common, but they are different for each person. Your skin may become darker, pink, "
+         "red, warm, itchy, sore, dry, or peel. The skin fold under the breast may become more sore because "
+         "moisture and rubbing collect there. Starting gentle skin care early may reduce discomfort, but a "
+         "reaction can happen even when you do everything correctly."),
         ("2. Wear the Right Bra",
          "Soft, wireless, cotton bras only. No underwire. Consider sports bras or going braless at home. "
          "Tight bras trap moisture and friction against irritated skin. Let your breast breathe."),
         ("3. Keep Moving Your Arm",
-         "If you had axillary (armpit) surgery or nodes treated, do your arm exercises every day. "
-         "This prevents frozen shoulder and lymphedema. <b>Use it or lose it.</b>"),
+         "If you had axillary (armpit) surgery or nodes treated, gentle daily arm exercises (once cleared by "
+         "your surgeon or physical therapist) help protect shoulder motion and prevent stiffness."),
         ("4. Ask About Your Heart",
          "If treating the <b>left breast</b>, ask your oncology team how they protect your heart. "
          "Modern techniques (deep breath-hold, prone positioning, IMRT) minimize heart exposure, but it's worth discussing."),
@@ -317,9 +335,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
                           'Start prevention on Day 1. Waiting until skin breaks down is much harder to manage.'))
 
     story.append(sub("When Skin Reaction Occurs"))
-    story.append(body("Radiation dermatitis typically appears in <b>weeks 2\u20133</b> of treatment and peaks "
-                      "at the end of treatment or 1\u20132 weeks after. The inframammary fold (skin under the breast) "
-                      "and any skin folds are hit hardest due to moisture, friction, and heat."))
+    story.append(body("Radiation dermatitis often appears partway through a multi-week course (or shortly after "
+                      "a 1-week course) and peaks at the end of treatment or 1\u20132 weeks after. The inframammary "
+                      "fold (skin under the breast) and any skin folds are hit hardest due to moisture, friction, "
+                      "and heat."))
 
     story.append(sub("Daily Skin Maintenance Routine"))
     story.append(numbered(1, "<b>Wash gently:</b> Lukewarm water with mild, fragrance-free soap (Dove Sensitive, Cetaphil). "
@@ -327,54 +346,46 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(numbered(2, '<b>Moisturize 2\u20133 times daily:</b> Aquaphor, Eucerin, CeraVe, or Calendula cream. '
                              'Apply liberally. <i>The old rule of \u201cnothing before RT\u201d is outdated.</i> '
                              'Apply even on treatment days.'))
-    story.append(numbered(3, "<b>Inframammary fold protection:</b> After drying, apply a thin layer of cornstarch "
-                             "(NOT talcum powder) to reduce friction and absorb moisture. Or place a soft cotton cloth/pad "
-                             "between your breast and chest to keep the area dry."))
+    story.append(numbered(3, "After bathing, gently pat the skin fold under the breast dry. A clean, soft, absorbent "
+                             "pad or piece of cotton fabric may reduce rubbing. Change it when it becomes damp. Do not "
+                             "use cornstarch, talc, or baby powder unless your radiation team tells you to."))
     story.append(numbered(4, "<b>Air circulation:</b> Consider going braless at home when possible to let skin breathe."))
     story.append(numbered(5, "<b>Avoid irritants:</b> No perfume, no tape, no bandages on treated skin. No hot water or "
                              "vigorous rubbing. <b>Deodorant/antiperspirant:</b> Older guidelines banned all deodorant, "
-                             "but recent studies (including a randomized trial by Theberge et al.) show that "
-                             "non-metallic deodorants do not worsen skin reactions. Ask your team for their policy\u2014"
+                             "but a randomized trial by Theberge et al. (2009) found that deodorant use did not worsen "
+                             "skin reactions. Ask your team for their policy\u2014"
                              "many centers now allow non-aluminum, fragrance-free deodorants."))
 
     story.append(sub("Skin Fold Strategy"))
-    story.append(body("<b>The inframammary fold is ground zero.</b> Skin-on-skin contact, moisture, and friction combine "
-                      "to create a perfect storm for breakdown. Prioritize this area."))
-    story.append(bullet("<b>Keep it DRY:</b> Pat completely dry after bathing. Use cornstarch or absorbent pads."))
     story.append(bullet("<b>Reduce friction:</b> Soft bras only. Consider a thin cotton cloth between breast and chest."))
     story.append(bullet("<b>Moisturize the edges but not the fold itself:</b> If the fold is weepy, keep it dry; "
                         "moisturize the surrounding skin."))
+    story.append(callout("Some radiation clinics place a thin protective film, such as Mepitel Film or Hydrofilm, "
+                          "on healthy skin before treatment starts. These films can lower the chance or severity of "
+                          "peeling and wet, open skin, but they do not prevent every reaction. Trained staff should "
+                          "apply and check the film. Ask whether a film is right for your treatment plan."))
 
     story.append(callout("<b>Important timing note:</b> Skin reactions typically continue to worsen for "
                           "10\u201314 days AFTER radiation ends before they begin to improve. This is normal\u2014"
                           "do not be alarmed. Continue your skin care routine throughout this period."))
     story.append(spacer(4))
     story.append(sub("Moist Desquamation (Skin Breakdown)"))
-    story.append(body("If your skin becomes raw, blistered, or weepy (usually weeks 4\u20136): "
-                      "<b>Tell your nurse immediately.</b> This is common and manageable."))
-    story.append(bullet("<b>Silver sulfadiazine cream:</b> Antibiotic + moisturizer, applied daily."))
+    story.append(body("If your skin becomes raw, blistered, or weepy (often near the end of treatment or in the 1\u20132 weeks after): "
+                      "<b>Tell your nurse the same day.</b> This is common and manageable."))
     story.append(bullet("<b>Hydrogel dressings:</b> Cool, soothing, non-stick. Change daily or as directed."))
     story.append(bullet("<b>Mepilex foam dressing:</b> Absorbs fluid, allows skin to breathe. Used for treatment of existing breakdown."))
-    story.append(callout("<b>Prophylactic Mepitel Film:</b> Some centers apply Mepitel Film (a thin silicone dressing) "
-                          "to the skin <b>before radiation begins</b> to reduce moist desquamation. The RAdricc trial "
-                          "(Herst et al., 2014) found moist desquamation rates of 8% with Mepitel Film vs. 19.2% with "
-                          "standard care\u2014a significant reduction, but not complete prevention. Ask your team if "
-                          "prophylactic Mepitel Film is used at your center."))
     story.append(bullet("<b>Xeroform gauze:</b> For weeping areas. Non-adherent and protects from friction."))
     story.append(callout("<b>Important:</b> Do NOT pop blisters. Do NOT pick at skin. Let your team manage breakdown "
                           "with prescribed topicals."))
 
-    story.append(sub("Topical Steroid Cream (Mometasone Furoate 0.1%)"))
-    story.append(body("Randomized trials in breast and other cancers show that applying mometasone furoate 0.1% cream "
-                      "once daily to the treatment area significantly reduces skin reaction severity, pain, and itch."))
-    story.append(bullet("Apply a thin layer to the treatment area <b>once daily</b>, starting on Day 1 of radiation."))
-    story.append(bullet("Continue until 2 weeks after treatment ends."))
-    story.append(bullet("Do NOT apply to open wounds or broken skin."))
-    story.append(callout("Your radiation oncologist will prescribe this if appropriate. Not all patients need it — "
-                          "we assess individual risk."))
+    story.append(sub("Prescription Skin Care"))
+    story.append(body("If your team recommends a prescription steroid cream, use it only as directed and only on skin "
+                      "that is not open, blistered, or weeping. If your skin opens or drains, contact the radiation team "
+                      "the same day. Your team will choose any cream or dressing you need and tell you when to start and "
+                      "stop it."))
 
-    story.append(sub("Sunscreen & Long-Term Sun Protection"))
-    story.append(body("Your treated breast skin will remain <b>permanently sun-sensitive.</b> Use SPF 45+ sunscreen "
+    story.append(sub("Sunscreen &amp; Long-Term Sun Protection"))
+    story.append(body("Your treated breast skin will remain <b>permanently sun-sensitive.</b> Use broad-spectrum SPF 30 or higher sunscreen "
                       "on the treated area for life, or cover with clothing (tank tops, rash guards). Avoid direct sun exposure "
                       "during the hottest part of the day."))
 
@@ -390,25 +401,26 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 3: ARM & SHOULDER CARE ──────────────────────
     story.append(section("Section 3 — Arm &amp; Shoulder Care (If You Had Axillary Surgery or Node Treatment)"))
-    story.append(body("If you had sentinel node biopsy or axillary node dissection, <b>start arm exercises within days of surgery</b> "
-                      "and continue throughout radiation. Proper exercises prevent frozen shoulder and lymphedema."))
+    story.append(body("If you had sentinel node biopsy or axillary node dissection, follow your surgeon's or physical "
+                      "therapist's timing for starting gentle arm exercises and continue throughout radiation. "
+                      "Regular range-of-motion exercises help protect shoulder movement and reduce stiffness."))
 
     story.append(sub("Daily Range-of-Motion Exercises"))
     story.append(numbered(1, "<b>Wall Climbing:</b> Face a wall, place hands at chest height, walk fingers up as high as you can. "
                              "Reach higher each day. Hold at the top for 10 seconds. Do 10 reps, 3 times daily."))
     story.append(numbered(2, "<b>Pendulum Swings:</b> Lean forward at the waist, let your affected arm hang freely. "
                              "Gently swing in slow circles (forward/back, side to side). 1 minute each direction, 3 times daily."))
-    story.append(numbered(3, "<b>Towel Stretch (Cross-Body):</b> Hold a towel behind your back with both hands. "
+    story.append(numbered(3, "<b>Towel Stretch (Behind the Back):</b> Hold a towel behind your back with both hands. "
                              "Use your good arm to gently pull the affected arm up and back. Hold 20\u201330 seconds, 10 reps, 3 times daily."))
 
     story.append(sub("Lymphedema Prevention"))
-    story.append(bullet("<b>Blood draws, IVs, and blood pressure cuffs on the affected arm:</b> Traditional guidance is to "
-                        "avoid these entirely. The ACS and recent evidence suggest the risk is lower than previously thought "
-                        "for sentinel node biopsy-only patients, but avoidance remains standard practice for those who had "
-                        "full axillary dissection. Tell all healthcare providers about your surgery."))
-    story.append(bullet("<b>Compression sleeve for air travel:</b> Wear during flights (pressure changes can trigger swelling)."))
-    story.append(bullet("<b>No heavy lifting</b> with the affected arm initially. Follow your surgeon's restrictions."))
-    story.append(bullet("<b>Report any new swelling, heaviness, tightness, or numbness immediately.</b>"))
+    story.append(bullet("Lymph-node surgery and lymph-node radiation can raise the risk of swelling in the arm, breast, "
+                        "or chest wall. Use the other arm for blood pressure, blood draws, or an IV when that is easy, "
+                        "especially if you already have swelling, but do not delay needed care. Flying has not been shown "
+                        "to cause lymphedema. Do not buy a sleeve just for travel; ask a lymphedema specialist whether you "
+                        "need one and have it properly fitted. Follow your surgeon's short-term lifting limits, then return "
+                        "to activity slowly after you are cleared. Call for new swelling, heaviness, tightness, redness, or pain."))
+    story.append(bullet("<b>Report any new swelling, heaviness, tightness, or numbness the same day.</b>"))
 
     story.append(sub("Cording (Axillary Web Syndrome)"))
     story.append(body("Some patients develop tight, rope-like bands in the armpit extending down the inner arm (cording). "
@@ -421,7 +433,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("The treated breast may swell during radiation. Usually temporary and resolves over weeks to months. "
                       "Wear a soft, supportive bra. Elevation helps (sleep on the other side)."))
 
-    story.append(sub("Firmness & Fibrosis"))
+    story.append(sub("Firmness &amp; Fibrosis"))
     story.append(body("Breast tissue may feel firmer or thicker after RT due to fibrosis (scar tissue). This is normal. "
                       "Improves gradually over months to years, but some firmness may be permanent."))
 
@@ -433,7 +445,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("Skin may feel thicker, look different, or show permanent changes in color (hyperpigmentation, especially "
                       "in darker skin tones). Usually improves but may not return to baseline."))
 
-    story.append(sub("Implant & Reconstruction Considerations"))
+    story.append(sub("Implant &amp; Reconstruction Considerations"))
     story.append(body("If you have a breast implant or reconstruction:"))
     story.append(bullet("Discuss with your plastic surgeon before radiation. Radiation increases capsular contracture risk (implant tightening)."))
     story.append(bullet("Tight implants may need revision surgery months/years after radiation."))
@@ -448,22 +460,24 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Breast &amp; Chest Wall Pain"))
     story.append(body("Mild to moderate pain (soreness, tenderness) is common. Usually managed with over-the-counter pain relief."))
-    story.append(bullet("<b>Tylenol (acetaminophen):</b> 500\u20131000 mg every 6 hours, as needed."))
-    story.append(bullet("<b>Ibuprofen:</b> 400\u2013600 mg every 6\u20138 hours, as needed (do NOT use if aspirin-allergic)."))
+    story.append(bullet("Ask your care team which pain medicine and dose are safe for you. Check every label because many "
+                        "cold, sleep, and prescription pain medicines also contain acetaminophen. Ask before using ibuprofen "
+                        "or naproxen if you have kidney or liver disease, ulcers or bleeding, take a blood thinner, drink "
+                        "alcohol often, are pregnant, recently had surgery, or were told to avoid these medicines. Do not "
+                        "start a nerve-pain medicine on your own; it can cause sleepiness, dizziness, and falls."))
 
     story.append(sub("Nerve Pain (Neuropathy)"))
     story.append(body("Some patients experience sharp, shooting, or burning pain (especially along ribs or collarbone). "
                       "This responds to gabapentin or other nerve medications."))
-    story.append(bullet("<b>Gabapentin:</b> 300\u2013900 mg at bedtime, titrated as needed. Takes 1\u20132 weeks to work."))
     story.append(callout("Tell your oncologist if pain is limiting daily activities. Stronger medications are available."))
 
     story.append(sub("Costochondritis (Rib/Chest Wall Inflammation)"))
     story.append(body("Rare but possible: inflammation where ribs attach to the breastbone. "
-                      "Responds to anti-inflammatories (ibuprofen, naproxen) and rest."))
+                      "Often responds to rest and anti-inflammatories (such as ibuprofen or naproxen) if approved by your care team."))
 
     # ── SECTION 6: HEART PROTECTION (LEFT BREAST) ───────────
     story.append(section("Section 6 — Heart Protection (If Treating Left Breast)"))
-    story.append(callout("<b>If you are receiving left-sided breast radiation, your heart is in a nearby anatomy.</b> "
+    story.append(callout("<b>If you are receiving left-sided breast radiation, your heart is close to the treatment area.</b> "
                           "Modern techniques minimize this. Discuss with your team."))
 
     story.append(sub("How We Protect Your Heart"))
@@ -489,10 +503,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("Breathing coach will assist during actual treatment."))
 
     story.append(sub("Long-Term Cardiac Monitoring"))
-    story.append(body("Discuss with your oncologist:"))
-    story.append(bullet("Baseline EKG or echocardiogram before radiation (if left-sided)."))
-    story.append(bullet("Follow-up imaging in 5\u201310 years to screen for cardiac changes."))
-    story.append(bullet("Risk is low with modern techniques, but important for long-term peace of mind."))
+    story.append(body("Not everyone needs a heart test before or after left-sided radiation. Your follow-up plan should "
+                      "be based on your symptoms, heart history, blood pressure, cholesterol, diabetes, tobacco use, the "
+                      "amount of radiation reaching the heart, and any chemotherapy or HER2-targeted medicines you received. "
+                      "Ask your care team what follow-up is right for you. Report new chest pressure, shortness of breath, "
+                      "fainting, or ongoing heart racing or fluttering."))
 
     # ── SECTION 7: NUTRITION & WEIGHT ──────────────────────
     story.append(section("Section 7 — Nutrition &amp; Weight"))
@@ -513,10 +528,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "Choose zero if possible."))
 
     story.append(sub("Calcium &amp; Vitamin D"))
-    story.append(body("Especially important if on aromatase inhibitors (which increase bone loss risk)."))
-    story.append(bullet("<b>Calcium:</b> 1,200 mg daily (dairy, leafy greens, fortified foods, supplements)."))
-    story.append(bullet("<b>Vitamin D:</b> 1,000\u20132,000 IU daily (sunlight, fatty fish, supplements). "
-                        "Get levels checked — many patients are deficient."))
+    story.append(body("Some hormone-blocking medicines can weaken bones. Ask your care team whether you need a "
+                      "bone-density test and whether food gives you enough calcium and vitamin D. Do not start supplements "
+                      "on your own. Your care team can recommend what is safe based on your diet, blood tests, kidney health, "
+                      "medicines, and fracture risk."))
 
     # ── SECTION 8: HORMONAL THERAPY SIDE EFFECTS ────────────
     story.append(section("Section 8 — Hormonal Therapy Side Effects (If Applicable)"))
@@ -527,13 +542,13 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Hot flashes:</b> Night sweats, sudden heat. Dress in layers. Avoid triggers (caffeine, heat)."))
     story.append(bullet("<b>Joint pain:</b> May feel arthritic. Exercise and warm baths help."))
     story.append(bullet("<b>Vaginal dryness:</b> Moisturizers (Replens) or lubricants help. Discuss vaginal estrogen safety."))
-    story.append(bullet("<b>Blood clots:</b> Rare but serious. Report calf swelling, redness, or leg pain immediately."))
+    story.append(bullet("<b>Blood clots:</b> Rare but serious. Seek urgent evaluation for sudden calf or leg swelling, redness, warmth, or pain (call 911 if also short of breath or having chest pain)."))
     story.append(bullet("<b>Mood changes:</b> Anxiety, depression. Talk to your oncologist or mental health provider."))
 
     story.append(sub("Aromatase Inhibitor (AI) Side Effects"))
     story.append(body("<b>Very common:</b> Joint pain and stiffness, especially in hands, knees, hips."))
-    story.append(bullet("<b>Joint pain management:</b> Exercise (yoga, swimming), OTC NSAIDs, vitamin D, massage."))
-    story.append(bullet("<b>Bone loss:</b> AIs increase osteoporosis risk. Get DEXA scan. Take calcium + D. Weight-bearing exercise."))
+    story.append(bullet("<b>Joint pain management:</b> Exercise (yoga, swimming), massage, and pain medicines approved by your care team."))
+    story.append(bullet("<b>Bone loss:</b> AIs increase osteoporosis risk. Ask your care team about a bone-density (DEXA) scan. Weight-bearing exercise helps."))
     story.append(bullet("<b>Hot flashes:</b> Similar to Tamoxifen."))
     story.append(bullet("<b>Vaginal dryness:</b> Similar to Tamoxifen."))
     story.append(callout("If AI side effects are intolerable, discuss switching to a different agent. Different AIs cause different side effect profiles."))
@@ -541,9 +556,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # ── SECTION 9: EMOTIONAL SUPPORT & BODY IMAGE ──────────
     story.append(section("Section 9 — Emotional Support &amp; Body Image"))
 
-    story.append(sub("Breast Cancer &amp; Femininity"))
-    story.append(body("Breast cancer treatment profoundly affects femininity, body image, sexuality, and self-esteem. "
-                      "These feelings are <b>completely valid</b> and deserve attention."))
+    story.append(sub("Body Image, Identity, and Intimacy"))
+    story.append(body("Breast and chest treatment can affect body image, identity, confidence, sexuality, and relationships. "
+                      "These concerns can affect people of any gender, and they deserve care and support."))
 
     story.append(sub("Scars, Skin Changes, Size Changes"))
     story.append(body("Radiation scars, hyperpigmentation, firmness, and size/shape changes are emotionally significant. "
@@ -561,8 +576,8 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "Open communication with your partner is essential. Sexual health counseling is available."))
 
     story.append(sub("You Are Not Radioactive"))
-    story.append(body("It is 100% safe to be close to family, partners, children, and pets throughout your treatment. "
-                      "No special precautions needed."))
+    story.append(body("External-beam breast radiation does not make you radioactive. It is safe to be close to other "
+                      "people, including children and pregnant people, and to pets."))
 
     # ── SECTION 10: DAILY LIFE & ACTIVITIES ─────────────────
     story.append(section("Section 10 — Swimming, Exercise &amp; Daily Life"))
@@ -573,7 +588,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Exercise During &amp; After Radiation"))
     story.append(bullet("<b>Highly encouraged:</b> Walking, yoga, light weights, swimming, tai chi."))
-    story.append(bullet("<b>Avoid heavy lifting</b> with affected arm (follow surgeon's restrictions)."))
+    story.append(bullet("<b>Lifting:</b> Follow your surgeon's short-term lifting limits, then return to activity slowly after you are cleared."))
     story.append(bullet("<b>Listen to your body:</b> Fatigue is real. Rest when needed."))
 
     story.append(sub("Return to Work"))
@@ -586,27 +601,60 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # ── RED FLAGS (PageBreak before) ────────────────────────
     story.append(PageBreak())
     story.append(section("Red Flags: When to Call Us"))
-    story.append(bold("Call us immediately if you experience any of the following:"))
+    _rf_phone = esc(cfg["phone"]) if cfg.get("phone") else "___________________________"
+    story.append(bold("Call 911 now for severe trouble breathing, chest pressure or severe chest pain, fainting, "
+                      "stroke signs, or swelling of the lips or tongue with trouble breathing. Go to the ER now "
+                      "for sudden one-sided leg or arm swelling with warmth/redness/pain (possible blood clot), "
+                      "or if you are on chemotherapy with known or possible low white blood cells (neutropenia) "
+                      "and have a fever of 100.4\u00b0F (38.0\u00b0C) or higher, shaking chills, or feel very ill "
+                      "\u2014 tell them you are on chemotherapy. Call our clinic the same day for the remaining "
+                      f"symptoms below. The Action column tells you which. Radiation oncology phone: {_rf_phone}."))
     story.append(spacer(4))
 
     red_flags = [
-        ["Fever over 100.4\u00b0F",                "May indicate infection or immune issue"],
-        ["Severe skin breakdown (large open areas)", "Needs wound care evaluation"],
-        ["New arm/hand swelling",                   "Possible lymphedema"],
-        ["Sudden shortness of breath",              "Multiple causes — URGENT"],
-        ["Chest pain or palpitations",              "Possible cardiac — call immediately"],
-        ["Red, hot, swollen breast",                "Possible infection or inflammatory process"],
-        ["New lump or mass in treated breast",      "Report to your team"],
-        ["Uncontrolled pain",                       "Stronger medications available"],
-        ["Blood clot signs (leg swelling/warmth)",  "Possible DVT (especially on Tamoxifen)"],
-        ["Severe allergic reaction to skin products", "Stop use, notify nurse"],
+        ["Severe trouble breathing, chest pressure/severe chest pain, fainting, or stroke signs",
+         "Possible heart, lung, blood clot, or neurologic emergency",
+         "Call 911"],
+        ["Swelling of the lips or tongue with trouble breathing",
+         "Possible severe allergic reaction (anaphylaxis)",
+         "Call 911"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher",
+         "May indicate infection or chemo-related neutropenia",
+         "Go to ER now if on chemo with possible neutropenia or chills; otherwise call clinic same day"],
+        ["Sudden one-sided leg or arm swelling, warmth, redness, or calf pain",
+         "Possible blood clot (DVT), especially on tamoxifen",
+         "Go to ER now (Call 911 if also short of breath or chest pain)"],
+        ["Mild or brief heart fluttering / palpitations (no chest pain or fainting)",
+         "Needs prompt cardiac review",
+         "Call clinic same day (Call 911 if chest pain, fainting, or severe breathing trouble)"],
+        ["Red, hot, rapidly swelling breast, pus, or bad-smelling drainage",
+         "Possible skin or breast infection (cellulitis/mastitis)",
+         "Call clinic same day"],
+        ["Severe skin breakdown (large open or weeping areas)",
+         "Needs prompt wound-care evaluation",
+         "Call clinic same day"],
+        ["New arm, hand, or breast swelling, heaviness, or tightness",
+         "Possible lymphedema \u2014 early treatment works best",
+         "Call clinic same day"],
+        ["Uncontrolled or worsening pain",
+         "Stronger or targeted options are available",
+         "Call clinic same day"],
+        ["New lump or mass in treated breast",
+         "Needs clinical evaluation",
+         "Call clinic promptly"],
+        ["Skin rash/hives from skin products (no lip/tongue swelling or breathing trouble)",
+         "Stop product and notify your nurse",
+         "Call clinic same day"],
     ]
     rf_table = Table(
         [[Paragraph("Symptom", ST["red_flag_header"]),
-          Paragraph("Why It Matters", ST["red_flag_header"])]] +
-        [[Paragraph(s, ST["table_cell_bold"]), Paragraph(w, ST["table_cell"])]
-         for s, w in red_flags],
-        colWidths=[2.8*inch, 3.9*inch],
+          Paragraph("Why It Matters", ST["red_flag_header"]),
+          Paragraph("Action", ST["red_flag_header"])]] +
+        [[Paragraph(s, ST["table_cell_bold"]),
+          Paragraph(w, ST["table_cell"]),
+          Paragraph(a, ST["table_cell_bold"])]
+         for s, w, a in red_flags],
+        colWidths=[1.85*inch, 2.85*inch, 2.0*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -628,8 +676,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(callout("Treatment ending is not the end of your care. These are lifelong considerations."))
 
     story.append(sub("Mammography Schedule"))
-    story.append(body("Mammograms usually start 6\u201312 months after radiation. Discuss schedule with your oncologist. "
-                      "Radiation makes breasts denser on imaging — tell your radiologist about your RT history."))
+    story.append(body("If breast tissue remains, mammograms are the main routine imaging test. The first is often at least "
+                      "six months after radiation and then about once a year, but your schedule depends on your surgery, age, "
+                      "prior images, inherited risk, and chance of recurrence. Tell the imaging team about your radiation "
+                      "treatment. Routine CT, PET, bone scans, or tumor-marker blood tests are not needed for most people "
+                      "without symptoms after early-stage breast cancer."))
 
     story.append(sub("Skin Surveillance"))
     story.append(body("Watch for new changes in the treated breast: discoloration, dimpling, texture changes, new lumps. "
@@ -637,23 +688,15 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Lymphedema Monitoring"))
     story.append(body("Lymphedema can develop months to years after treatment. Lifelong vigilance is needed. "
-                      "Report new swelling, heaviness, or tightness immediately. Early detection allows effective treatment."))
-
-    story.append(sub("Cardiac Monitoring (Left-Sided Breast)"))
-    story.append(body("Discuss baseline and follow-up cardiac imaging with your oncologist, especially if you have risk factors "
-                      "(hypertension, family history, smoking). Modern radiation minimizes risk, but screening provides peace of mind."))
-
-    story.append(sub("Bone Density (If on Aromatase Inhibitors)"))
-    story.append(body("DEXA (bone density) scan every 1\u20132 years. Continue calcium + vitamin D. Weight-bearing exercise. "
-                      "Discuss bone-protective medications (bisphosphonates) if needed."))
+                      "Report new swelling, heaviness, or tightness the same day. Early detection allows effective treatment."))
 
     story.append(sub("Hormonal Therapy Adherence"))
     story.append(body("Take your Tamoxifen or aromatase inhibitor as prescribed for 5\u201310 years. Adherence significantly "
                       "improves recurrence-free survival. Side effects are manageable — ask if they become intolerable."))
 
     story.append(sub("Second Cancer Screening"))
-    story.append(body("Avoid tobacco and alcohol permanently. Report any new lumps, non-healing sores, voice changes, "
-                      "or other concerning symptoms. Your risk of a second cancer is higher than the general population."))
+    story.append(body("Avoid tobacco and limit or avoid alcohol. Report any new lumps, skin changes, non-healing sores, "
+                      "or persistent new symptoms. Your care team will guide your long-term follow-up and screening."))
 
     # ── RECOMMENDED PRODUCTS ───────────────────────────────
     story.append(section("Recommended Products"))
@@ -665,18 +708,14 @@ def build_guide(output_path: str, cfg: dict | None = None):
         ["Skin Care",       "Aquaphor Healing Ointment",     "~$12"],
         ["Skin Care",       "Eucerin Original (lighter)",    "~$10"],
         ["Skin Care",       "Calendula Cream",               "~$12"],
-        ["Skin Fold",       "Cornstarch Baby Powder",        "~$5"],
         ["Skin Fold",       "ABD Pads (absorbent)",          "~$8"],
         ["Bras",            "Wireless Cotton Sports Bra",    "~$20"],
         ["Bras",            "Post-Surgical Soft Bra",        "~$25"],
-        ["Lymphedema",      "Compression Sleeve",            "~$40"],
-        ["Lymphedema",      "Kinesio Tape",                  "~$12"],
-        ["Pain Relief",     "Tylenol (acetaminophen)",       "~$8"],
-        ["Pain Relief",     "Ibuprofen (generic)",           "~$6"],
-        ["Bone Health",     "Calcium + Vitamin D3",          "~$10"],
+        ["Lymphedema",      "Kinesio Tape (only if therapist-directed)", "~$12"],
+        ["Pain Relief",     "Acetaminophen / Ibuprofen (ask team first)", "~$6\u20138"],
         ["Joint Support",   "Yoga Mat",                      "~$20"],
         ["Joint Support",   "Resistance Bands Set",          "~$15"],
-        ["Sunscreen",       "SPF 45+ Sunscreen (broad spec)", "~$14"],
+        ["Sunscreen",       "Broad-Spectrum SPF 30+ Sunscreen", "~$14"],
     ]
     prod_table = Table(
         [[Paragraph("Category", ST["table_header"]),
@@ -697,39 +736,58 @@ def build_guide(output_path: str, cfg: dict | None = None):
         ("VALIGN",      (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
         ("RIGHTPADDING",(0, 0), (-1, -1), 8),
-        ("TOPPADDING",  (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING",(0, 0),(-1, -1), 5),
+        ("TOPPADDING",  (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING",(0, 0),(-1, -1), 4),
     ]))
     story.append(prod_table)
-    story.append(spacer(6))
-    story.append(callout("Prescriptions (creams, pain meds, bone medications) will be sent to your pharmacy by your care team."))
+    story.append(spacer(4))
+    story.append(callout("If your care team prescribes creams, pain medicines, or bone medications, they will be sent to your pharmacy."))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
-    story.append(spacer(6))
+    story.append(spacer(2))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _hdr_inst = esc(cfg.get("institution", ""))
+    _hdr_spec = esc(cfg.get("specialty", ""))
+    if _hdr_inst or _hdr_spec:
+        _hdr = f"{_hdr_inst} — {_hdr_spec}" if (_hdr_inst and _hdr_spec) else (_hdr_inst or _hdr_spec)
+        story.append(sub(_hdr))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
     story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
-    story.append(spacer(10))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc(cfg['phone'])}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
+    story.append(spacer(6))
     story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
 
-    story.append(spacer(30))
+    story.append(spacer(6))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    _c_inst = esc(cfg.get("institution", ""))
+    _c_locs = esc(cfg.get("locations", ""))
+    _loc = f"{_c_inst} \u2014 {_c_locs}" if (_c_inst and _c_locs) else (_c_inst or _c_locs)
+    _closing_lines = []
+    if cfg.get("doctor_name"):
+        _closing_lines.append(f"<b>{esc(cfg['doctor_name'])}</b>")
+    if cfg.get("specialty"):
+        _closing_lines.append(esc(cfg["specialty"]))
+    if _loc:
+        _closing_lines.append(_loc)
+    _closing_lines.append(f"Document Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}")
+    story.append(Paragraph("<br/>".join(_closing_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("breast")))
 
     # ── BUILD ───────────────────────────────────────────────
     doc = SimpleDocTemplate(

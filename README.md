@@ -1,36 +1,39 @@
 # radonc-care-guides
 
-**18 free, evidence-based supportive care guides for radiation therapy patients.**
+**19 free, evidence-based patient supportive care guides.**
 
 Each guide is a standalone Python script that generates a print-ready PDF. Customize with your physician name, institution, locations, and phone number.
+
+Each guide includes a 4-page **My Treatment Journal** appendix so patients can track how they are feeling, note what helps, and bring questions back to the care team.
 
 ## Guides
 
 ### Disease Sites (13)
 | Guide | Key Topics | Pages |
 |-------|-----------|-------|
-| Head & Neck | Mouth sores, swallowing, skin, feeding tubes, taste | ~14 |
-| GI (Rectal & Anal) | Perineal skin, diarrhea, bladder, sexual health | ~19 |
-| GYN | Vaginal health, brachytherapy, menopause, fertility | ~16 |
-| Lung | Esophagitis, cough, pneumonitis, breathing exercises | ~13 |
-| Esophageal | Swallowing, feeding tubes, pain, acid reflux | ~12 |
-| Prostate | Bladder, urinary, bowel, sexual health, ADT | ~15 |
-| Breast | Skin care, lymphedema, heart protection, body image | ~12 |
-| Brain Metastases | Steroids, seizures, SRS vs WBRT, cognitive support | ~12 |
-| Primary Brain/GBM | Temozolomide, steroids, seizures, pseudoprogression | ~12 |
-| Palliative (Bone Mets) | Pain flare, spinal cord compression, retreatment | ~10 |
-| Skin Cancer | Weekly skin changes, wound care, cosmetic timeline | ~10 |
-| Lymphoma | Heart/thyroid screening, fertility, breast cancer risk | ~14 |
-| Bladder-Sparing | Trimodal therapy, urinary symptoms, surveillance | ~13 |
+| Head & Neck | Mouth sores, swallowing, skin, feeding tubes, taste | 18 |
+| GI (Rectal & Anal) | Perineal skin, diarrhea, bladder, sexual health | 21 |
+| GYN | Vaginal health, brachytherapy, menopause, fertility | 21 |
+| Lung | Esophagitis, cough, pneumonitis, breathing exercises | 15 |
+| Esophageal | Swallowing, feeding tubes, pain, acid reflux | 17 |
+| Prostate | Bladder, urinary, bowel, sexual health, ADT | 19 |
+| Breast | Skin care, lymphedema, heart protection, body image | 17 |
+| Brain Metastases | Steroids, seizures, SRS vs WBRT, cognitive support | 16 |
+| Primary Brain/GBM | Temozolomide, steroids, seizures, pseudoprogression | 17 |
+| Palliative (Bone Mets) | Pain flare, spinal cord compression, retreatment | 16 |
+| Skin Cancer | Weekly skin changes, wound care, cosmetic timeline | 14 |
+| Lymphoma | Heart/thyroid screening, fertility, breast cancer risk | 17 |
+| Bladder-Sparing | Trimodal therapy, urinary symptoms, surveillance | 17 |
 
-### Supportive & Cross-Cutting (5)
+### Supportive & Cross-Cutting (6)
 | Guide | Key Topics | Pages |
 |-------|-----------|-------|
-| Immunotherapy + RT | irAEs, pneumonitis differential, steroid safety | ~12 |
-| Nutrition | Calorie/protein targets, recipes by symptom, tube feeding | ~13 |
-| Smoking Cessation | Why quitting matters during RT, NRT, medications | ~12 |
-| Survivorship | Life after treatment, screening, exercise, emotional recovery | ~10 |
-| Caregiver | Practical skills, medication tracking, self-care, crisis escalation | ~13 |
+| Immunotherapy + RT | irAEs, pneumonitis differential, steroid safety | 18 |
+| Nutrition | Calorie/protein targets, recipes by symptom, tube feeding | 18 |
+| Smoking Cessation | Why quitting matters during RT, NRT, medications | 12 |
+| Survivorship | Life after treatment, screening, exercise, emotional recovery | 14 |
+| Caregiver | Practical skills, medication tracking, self-care, crisis escalation | 19 |
+| Obesity Medicine | GLP-1 therapy, nutrition, movement, sleep, weight maintenance | 20 |
 
 ## Quick Start
 
@@ -54,7 +57,7 @@ from generators.hn_guide.generate_hn_guide import build_guide
 build_guide("output.pdf", {
     "doctor_name": "Jane Smith, MD",
     "institution": "University Cancer Center",
-    "locations": ["Main Campus", "South Pavilion"],
+    "locations": "Main Campus & South Pavilion",
     "phone": "555-123-4567",
     "patient_name": "John Doe"
 })
@@ -66,27 +69,36 @@ build_guide("output.pdf", {
 |-----|------|-------------|
 | `doctor_name` | `str` | Physician name on cover and contact pages |
 | `institution` | `str` | Institution/department name |
-| `locations` | `list[str]` | Treatment locations listed on contact page |
+| `locations` | `str` | Treatment locations cover line |
 | `phone` | `str` | Contact phone number |
+| `address_1` | `str` | Location 1 address (optional) |
+| `address_2` | `str` | Location 2 address (optional) |
 | `patient_name` | `str` | Patient name on cover (optional) |
 
 All keys are optional. Omitted fields use sensible defaults.
 
 ## Web Interface
 
-A free online customizer is available at [anthonyricco.com/guides](https://anthonyricco.com/guides/) — fill in your details, select guides, and download branded PDFs. No account needed.
+A free online customizer is available at [anthonyriccomd.com/guides](https://www.anthonyriccomd.com/guides/) — fill in your details, select guides, and download branded PDFs. No account needed.
 
 ## Evidence Base
 
-All guides cite current clinical guidelines and landmark trials:
+All guides cite current clinical guidelines, FDA labels, and landmark trials:
 
-- NCCN Clinical Practice Guidelines, 2025 editions
+- NCCN Clinical Practice Guidelines, 2025–2026 editions
+- ASTRO Clinical Practice Guidelines (including 2026 Bladder Cancer and Prostate Hypofractionation guidelines)
 - MASCC/ISOO Consensus Statements (oral mucositis, supportive care)
-- ESPEN Practical Guideline: Clinical Nutrition in Cancer, 2024
-- ASTRO Clinical Practice Statements
-- Landmark trials: PACIFIC, ADRIATIC, KEYNOTE-689, CHALLENGE, SWOG S1826
+- ESPEN Practical Guideline: Clinical Nutrition in Cancer, 2021 (and ASPEN 2026)
+- Landmark trials: PACIFIC, ADRIATIC, KEYNOTE-689, CHALLENGE, EF-14
 
-Version 1.1 incorporated a structured peer review checking every statistical claim, dosing recommendation, and screening interval against current literature.
+### Release history
+
+- **1.1 (March 2026):** structured peer review checking every statistical claim, dosing recommendation, and screening interval against current literature.
+- **1.2 (August 2026):** three-source review of every guide (literature sweep, OpenEvidence, model review). Patient-directed doses and rigid schedules removed where sources disagreed.
+- **1.3 (November 2026):** consistency audit. Removed leftovers the August edits missed (duplicated paragraphs, contradicting old text, an editor's note printed in the Skin guide, unescaped "H&N"), fixed outdated facts, restored clinic phone lines and November 2026 FDA warnings.
+- **1.4 (December 2026):** 4-model council + primary-source audit (OpenEvidence, UpToDate, Mednet, FDA/ASTRO/NCCN). Added explicit 911/ER/same-day Action columns across all red-flag tables, added missing 911/ED routing in Bladder and GI and Prostate contact page, standardized fever wording (`100.4°F / 38.0°C or higher`), incorporated Oct–Dec 2026 evidence (FDA dostarlimab dMMR rectal approval, ASTRO 2026 bladder & prostate guidelines, NCCN 2026 lymphoma regimens/surveillance, FDA Dec 17 2026 Glemway approval, CDC smoking timeline), fixed XML escaping on custom inputs, removed Helvetica-corrupting Unicode glyphs, fixed GI running headers/page numbers, and aligned/consolidated the website timeline.
+
+Head & Neck is one major version ahead (3.4), Obesity Medicine is 2.4, Smoking Cessation is 1.5.
 
 ## Requirements
 
@@ -104,4 +116,4 @@ Contributions welcome. If you spot an error, want to add a disease site, or have
 ## Author
 
 Anthony Ricco, MD — Radiation Oncologist, Main Line Health
-[anthonyricco.com](https://anthonyricco.com) · [anthony@bloomhealth.care](mailto:anthony@bloomhealth.care)
+[anthonyriccomd.com](https://www.anthonyriccomd.com) · [riccoa@mlhs.org](mailto:riccoa@mlhs.org) (Obesity Medicine guide: Bloom Health)

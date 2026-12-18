@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Primary Brain Tumor (Glioma) Radiotherapy Supportive Care Guide — PDF Generator
+Grade 4 Diffuse Glioma Radiotherapy Supportive Care Guide — PDF Generator
 Generates a polished, patient-facing PDF for GBM/glioma radiation therapy.
 Customizable: doctor name, institution, contact info, version date.
 """
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -16,9 +17,11 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
+    PageBreak, CondPageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
 )
 from reportlab.pdfgen import canvas as canvasmod
+from xml.sax.saxutils import escape as xml_escape
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -44,11 +47,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -236,6 +239,7 @@ class PageNumCanvas(canvasmod.Canvas):
 # ── Document builder ───────────────────────────────────────────
 def build_guide(output_path: str, cfg: dict | None = None):
     cfg = {**DEFAULTS, **(cfg or {})}
+    esc = lambda k: xml_escape(str(cfg.get(k) or ""))
     story: list = []
 
     # ── COVER PAGE ──────────────────────────────────────────
@@ -243,20 +247,24 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph("YOUR TREATMENT", ST["cover_title"]))
     story.append(Paragraph("TOOLKIT", ST["cover_title"]))
     story.append(spacer(10))
-    story.append(Paragraph("Primary Brain Tumor (Glioma)", ST["cover_sub"]))
+    story.append(Paragraph("Radiation and Temozolomide Support Guide for Adults With Grade 4 Diffuse Glioma", ST["cover_sub"]))
     story.append(Paragraph("Radiotherapy Supportive Care Guide", ST["cover_sub"]))
     story.append(spacer(30))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc('patient_name')}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" — {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc("doctor_name"), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc("specialty"), ST["cover_author"]))
+    _cover_loc = " \u2014 ".join(p for p in [esc("institution"), esc("locations")] if p)
+    if _cover_loc:
+        story.append(Paragraph(_cover_loc, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
+    story.append(Paragraph(f"Version {esc('version')}  |  {esc('version_date')}", ST["cover_author"]))
     story.append(Paragraph("Evidence-based protocols from NCCN, ASTRO, American Brain Tumor Association,"
                             "<br/>and recent clinical trials (STUPP, MGMT methylation studies)",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
@@ -270,15 +278,20 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(6))
 
     story.append(sub("Your Treatment Plan"))
-    story.append(body("<b>Standard regimen:</b> 6 weeks of external beam radiation therapy (60 Gy in 30 fractions) "
-                      "with concurrent daily temozolomide (TMZ), followed by adjuvant TMZ cycles. "
-                      "<b>Hypofractionated regimen:</b> 40 Gy in 15 fractions for elderly patients or poor performance status."))
+    story.append(body("Radiation and Temozolomide Support Guide for Adults With Grade 4 Diffuse Glioma. This "
+                      "guide is mainly for adults receiving radiation and temozolomide for glioblastoma or "
+                      "another grade 4 diffuse glioma. Other brain tumors and lower-grade gliomas may use a "
+                      "different plan. Ask your care team to write down your exact tumor name, grade, key test "
+                      "results, and personal treatment calendar."))
     story.append(spacer(6))
 
     timeline_data = [
-        ["Week 1",       "Setup",         "Imaging, planning. Begin anti-seizure meds, steroids, TMZ. Minimal symptoms."],
-        ["Weeks 2\u20133", "Ramp Up",       "Radiation side effects begin. Fatigue, steroid effects emerge."],
-        ["Weeks 4\u20136", "Peak",         "Worst fatigue, cognitive changes, steroid effects. Focus on compliance."],
+        ["Week 1",       "Setup",         "Planning scans and treatment setup. Not everyone needs dexamethasone or an "
+                                           "antiseizure medicine. Dexamethasone is used when swelling causes symptoms. "
+                                           "Antiseizure medicine is usually used after a seizure or for a specific "
+                                           "surgical reason. Ask your care team why each medicine is needed."],
+        ["Weeks 2\u20133", "Ramp Up",       "Radiation side effects begin. Fatigue begins; steroid effects if you take steroids."],
+        ["Weeks 4\u20136", "Peak",         "Worst fatigue, cognitive changes, and steroid effects (if you take steroids). Stay in close touch with your team about symptoms. (If your plan uses a shorter course, your calendar will differ.)"],
         ["Weeks 1\u20134 post-RT", "Recovery", "Side effects may worsen briefly, then slowly improve over months."],
     ]
     story.append(table_simple(
@@ -293,17 +306,19 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     rules = [
         ("1. Take Temozolomide Exactly as Directed",
-         "This chemotherapy is essential to your survival. Take it at bedtime on an empty stomach, "
-         "with anti-nausea medication. Blood counts will be monitored weekly during radiation."),
-        ("2. Steroids: Take Them, Taper Them",
-         "Dexamethasone controls brain swelling (edema). Never stop abruptly — it must be tapered. "
-         "Follow your oncologist\u2019s dosing exactly."),
-        ("3. No Driving — Seizure Risk",
-         "Brain tumors carry seizure risk. Even if you don\u2019t have seizures yet, your neurologist will "
-         "restrict driving for safety. Your health is worth the inconvenience."),
+         "Follow the written medicine plan from your oncology team, and take your anti-nausea medication "
+         "if one is prescribed. If you miss or vomit a dose, do not take extra \u2014 call your team. "
+         "Blood tests will be checked on a schedule your team gives you."),
+        ("2. Steroids: Never Stop Them on Your Own",
+         "If your team prescribes dexamethasone for brain swelling (edema), never stop it abruptly \u2014 it must be "
+         "tapered. Follow your oncologist\u2019s instructions exactly."),
+        ("3. Driving Safety",
+         "Do not drive after a seizure or when vision, thinking, strength, balance, sleepiness, or another "
+         "symptom could make driving unsafe."),
         ("4. Protect Your Immune System",
-         "TMZ + radiation suppresses white blood cells and lymphocytes. Avoid sick people, report fever "
-         "immediately, and take PJP prophylaxis (Bactrim) as prescribed until your counts recover."),
+         "TMZ + radiation suppresses white blood cells and lymphocytes. Avoid sick people, report a fever of "
+         "100.4\u00b0F (38.0\u00b0C) or higher right away, and during combined radiation and temozolomide take the "
+         "Pneumocystis pneumonia (PJP) prevention medicine your team prescribes until they confirm it is safe to stop."),
     ]
     for title, txt in rules:
         story.append(Paragraph(title, ST["golden_rule"]))
@@ -312,85 +327,92 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 1: TEMOZOLOMIDE (TMZ) ────────────────────────
     story.append(section("Section 1 — Temozolomide (TMZ) Chemotherapy"))
-    story.append(callout("Temozolomide is <b>the</b> most important part of your treatment. The STUPP trial "
-                         "(Stupp et al., NEJM 2005) showed it improves 5-year survival from 10% to 27% "
-                         "when combined with radiation."))
-
-    story.append(sub("How It Works"))
-    story.append(body("TMZ is an oral chemotherapy taken daily during radiation (75 mg/m\u00b2), then in "
-                      "monthly cycles after (150\u2013200 mg/m\u00b2 for 5 days every 28 days). It damages DNA "
-                      "in cancer cells, preventing them from dividing."))
+    story.append(callout("Temozolomide can help some grade 4 gliomas, but its likely benefit differs by tumor "
+                         "type, MGMT result, age, health, and treatment goals. In the landmark study, adding "
+                         "temozolomide to radiation raised survival at 2 years from about 10% to 27%. These are "
+                         "group averages, not a prediction for one person. Ask your care team whether "
+                         "temozolomide is part of your plan and how to take it."))
 
     story.append(sub("How to Take It"))
-    story.append(numbered(1, "<b>Timing:</b> Take at bedtime on an empty stomach. Wait 2 hours after your last meal. "
-                            "This improves absorption and reduces nausea."))
+    story.append(numbered(1, "Follow the written medicine plan from your oncology team. Keep temozolomide in its "
+                            "original labeled container or a pharmacy-prepared dose pack. Swallow capsules whole; "
+                            "do not open, crush, chew, or dissolve them. If a capsule is damaged, a dose is missed "
+                            "or vomited, or you are unsure which capsules to take, do not take extra medicine. Ask "
+                            "your care team what to do."))
     story.append(numbered(2, "<b>Anti-nausea:</b> Many people tolerate TMZ best at bedtime on an empty stomach. If your team prescribes an anti-nausea medication (such as ondansetron), take it exactly as directed before TMZ."))
-    story.append(numbered(3, "<b>Blood count monitoring:</b> Weekly labs during radiation, before each adjuvant cycle. "
-                            "CBC (complete blood count) tells us your white cells, red cells, and platelets."))
-    story.append(numbered(4, "<b>PJP prophylaxis:</b> You will be prescribed Bactrim (trimethoprim-sulfamethoxazole) "
-                            "to prevent <i>Pneumocystis jirovecii</i> pneumonia. Take as directed during the concurrent "
-                            "TMZ + RT phase and continue until your blood counts recover \u2014 your team will tell you "
-                            "exactly when it is safe to stop."))
+    story.append(numbered(3, "Blood tests check infection-fighting cells, red blood cells, platelets, and liver "
+                            "health before and during treatment and after the last temozolomide dose. The schedule "
+                            "depends on your treatment phase and results. Ask your care team when each blood test "
+                            "is due and what symptoms should prompt an earlier test."))
+    story.append(numbered(4, "<b>PJP prophylaxis:</b> During combined radiation and temozolomide, your team will "
+                            "prescribe Pneumocystis pneumonia (PJP) prevention medicine\u2014take only the specific "
+                            "medicine and schedule on your prescription, and continue until your team tells you it is "
+                            "safe to stop based on your blood counts."))
     story.append(spacer(4))
 
     story.append(sub("Side Effects"))
     story.append(bullet("<b>Nausea:</b> Usually mild if you take Zofran prophylactically and TMZ at bedtime. "
                         "Ginger chews, peppermint tea, and small frequent meals help."))
     story.append(bullet("<b>Fatigue:</b> Very common. This is expected and does not mean you should skip your dose."))
-    story.append(bullet("<b>Low blood counts (myelosuppression):</b> TMZ typically causes a mild to moderate drop "
-                        "in white blood cells and platelets. Nadir (lowest point) is usually day 21\u201328. "
-                        "Severe drops requiring dose delays are uncommon with TMZ."))
-    story.append(bullet("<b>Liver function:</b> Rarely, TMZ affects liver enzymes. We will monitor liver function tests."))
+    story.append(bullet("Temozolomide can lower infection-fighting cells, red blood cells, and platelets. Most "
+                        "changes can be managed, but severe and rarely life-threatening blood-count or liver "
+                        "problems can occur. Blood tests help your team decide whether treatment should continue, "
+                        "change, or pause. Call your care team now for fever, shaking chills, unusual bleeding or "
+                        "bruising, black or bloody stool, shortness of breath, yellow skin or eyes, dark urine, or "
+                        "severe weakness."))
     story.append(spacer(4))
 
     story.append(sub("When to Report Symptoms"))
-    story.append(bullet("<b>Fever over 100.4\u00b0F:</b> Do NOT take Tylenol and wait. Call immediately."))
+    story.append(bullet("<b>Fever of 100.4\u00b0F (38.0\u00b0C) or higher:</b> Do NOT take acetaminophen (Tylenol) "
+                        "and wait. If you are on chemotherapy with known or possible low white blood cell counts "
+                        "(neutropenia), shaking chills, or feel very ill, go to the emergency department now and tell "
+                        "them you are on chemotherapy; otherwise call your oncology team immediately / the same day."))
     story.append(bullet("<b>Easy bruising, bleeding, or nosebleeds:</b> Sign of low platelets."))
     story.append(bullet("<b>Mouth sores (oral mucositis):</b> Uncommon with TMZ but possible."))
     story.append(bullet("<b>Uncontrolled nausea:</b> We have stronger anti-nausea options available."))
 
     # ── SECTION 2: STEROIDS ──────────────────────────────────
     story.append(section("Section 2 — Steroids (Dexamethasone)"))
-    story.append(body("Brain swelling (edema) is common with tumors and radiation. Dexamethasone controls swelling "
-                      "and prevents increased intracranial pressure. <b>This is essential medication — do not skip or "
-                      "reduce it without consulting your oncologist.</b>"))
-
-    story.append(sub("Why You Need It"))
-    story.append(body("Brain tumors and radiation cause fluid buildup in surrounding tissue. Steroids reduce this swelling. "
-                      "Without them, intracranial pressure can rise, causing headaches, vomiting, weakness, or worse."))
+    story.append(body("Dexamethasone can ease symptoms caused by swelling around a brain tumor or treatment area. "
+                      "Not everyone needs it. It can affect sleep, mood, blood sugar, muscles, bones, and infection "
+                      "risk. Do not change or stop it on your own. Ask your care team why you need it, how to take "
+                      "it, and what to do if symptoms return while it is being reduced."))
 
     story.append(sub("How to Take It"))
     story.append(numbered(1, "<b>Dose schedule:</b> Your dose will be individualized. Never adjust on your own."))
-    story.append(numbered(2, "<b>Timing:</b> Take early in the morning (6\u20138 AM) to minimize insomnia."))
+    story.append(numbered(2, "<b>Timing:</b> Take steroids on the schedule your doctor gives you (often earlier in the day to reduce sleep trouble)."))
     story.append(numbered(3, "<b>Food:</b> Take with food to minimize stomach upset."))
     story.append(numbered(4, "<b>Tapering:</b> Steroids are usually tapered down over weeks as brain swelling resolves. "
-                            "Your team will provide a tapering schedule. <b>NEVER stop abruptly</b> — this can cause "
+                            "Your team will provide a tapering schedule. <b>NEVER stop abruptly</b> \u2014 this can cause "
                             "adrenal insufficiency."))
     story.append(spacer(4))
 
-    story.append(sub("Side Effects (Expect These)"))
-    story.append(bullet("<b>Increased appetite:</b> Steroids dramatically increase hunger. Choose nutritious foods."))
-    story.append(bullet("<b>Insomnia:</b> Steroids are stimulating. Take them early in the day."))
-    story.append(bullet("<b>Mood changes:</b> Irritability, anxiety, or euphoria. Usually reversible."))
-    story.append(bullet("<b>Moon face and weight gain:</b> Fluid retention + appetite. Will reverse with tapering."))
+    story.append(sub("Possible Side Effects"))
+    story.append(bullet("<b>Increased appetite:</b> Steroids can strongly increase hunger. Choose nutritious foods."))
+    story.append(bullet("<b>Insomnia:</b> Steroids can be stimulating. Follow the timing schedule your doctor gives you (often earlier in the day)."))
+    story.append(bullet("<b>Mood changes:</b> Irritability, anxiety, or euphoria. Often improves as the dose is safely tapered under your doctor\u2019s guidance."))
+    story.append(bullet("<b>Moon face and weight gain:</b> Fluid retention and increased appetite. Often improves as the dose is safely tapered under your doctor\u2019s guidance."))
     story.append(bullet("<b>Blood sugar changes:</b> If diabetic, monitor closely. We may adjust diabetes medications."))
-    story.append(bullet("<b>Muscle weakness and bone loss:</b> Long-term steroids cause these. We monitor and mitigate."))
+    story.append(bullet("<b>Muscle weakness and bone loss:</b> Long-term steroids can cause these. We monitor and help manage them."))
     story.append(bullet("<b>Increased infection risk:</b> Steroids suppress immune function. Avoid sick people."))
     story.append(spacer(4))
 
     story.append(sub("Management Tips"))
-    story.append(bullet("Low-sodium diet minimizes fluid retention and swelling."))
+    story.append(bullet("A lower-sodium diet may help reduce fluid retention and swelling."))
     story.append(bullet("Regular blood glucose monitoring if diabetic."))
-    story.append(bullet("Calcium and vitamin D supplementation for bone health."))
+    story.append(bullet("Ask your doctor whether calcium, vitamin D, or bone-health monitoring is right for you."))
     story.append(bullet("Follow your oncologist\u2019s tapering schedule precisely."))
 
     # ── SECTION 3: SEIZURE MANAGEMENT ────────────────────────
     story.append(section("Section 3 — Seizure Management"))
-    story.append(body("Brain tumors increase seizure risk, especially cortical (surface) tumors and low-grade gliomas. "
-                      "Anti-seizure medication is typically prescribed if you have had a seizure or around the time of surgery. Your neurologist will decide whether you need it based on your specific situation."))
+    story.append(body("Antiseizure medicine is usually started after a seizure. It is not routinely used only to "
+                      "prevent a first seizure, although selected patients may receive it around surgery. Ask your "
+                      "care team whether you need it. Do not drive after a seizure or when vision, thinking, strength, "
+                      "balance, sleepiness, or another symptom could make driving unsafe. State rules differ and can "
+                      "change. Ask your clinician and state licensing agency when you may drive again."))
 
     story.append(sub("Common Anti-Seizure Medications"))
-    story.append(bullet("<b>Levetiracetam (Keppra):</b> First-line. Possible side effects include irritability, "
+    story.append(bullet("<b>Levetiracetam (Keppra):</b> Commonly used. Possible side effects include irritability, "
                         "agitation, anxiety, aggression, or mood changes (sometimes called behavioral side effects). "
                         "Report these to your team \u2014 alternative medications are available. Does NOT require blood level monitoring."))
     story.append(bullet("<b>Lacosamide (Vimpat):</b> Newer option, better tolerated by some patients."))
@@ -403,22 +425,17 @@ def build_guide(output_path: str, cfg: dict | None = None):
                         "Only your neurologist decides when to discontinue."))
     story.append(bullet("<b>Medication interactions:</b> Some seizure meds interact with other drugs. "
                         "Always inform all your doctors (primary care, neuro-oncology, neurology) of all medications."))
-    story.append(bullet("<b>Driving restrictions:</b> State laws vary, but typically you cannot drive if you have "
-                        "had a seizure. Your neurologist will advise when it is safe (usually 6+ months seizure-free)."))
     story.append(spacer(4))
 
     story.append(sub("If You Have a Seizure"))
-    story.append(numbered(1, "Stay calm. Do not panic."))
-    story.append(numbered(2, "If convulsing >5 minutes, call 911."))
-    story.append(numbered(3, "Lay the person on their side to keep airway clear."))
+    story.append(numbered(1, "Stay calm. Move hard or sharp objects away and cushion the head."))
+    story.append(numbered(2, "Call 911 for a first or new seizure, a seizure lasting 5 minutes or longer, repeated seizures without recovery, trouble breathing or waking, an injury, or a seizure in water."))
+    story.append(numbered(3, "Lay the person on their side when safe to keep the airway clear."))
     story.append(numbered(4, "Do NOT restrain or put anything in their mouth."))
     story.append(numbered(5, "After the seizure, let them rest and call their neurologist and oncologist."))
 
     # ── SECTION 4: FATIGUE & COGNITIVE CHANGES ───────────────
     story.append(section("Section 4 — Fatigue & Cognitive Changes"))
-    story.append(callout("Fatigue and cognitive changes are often the <b>hardest side effects</b> of brain tumor "
-                         "treatment. They are very real, not \u201cin your head,\u201d and they improve over time."))
-
     story.append(sub("Fatigue"))
     story.append(body("The combination of radiation + TMZ + steroids + the tumor itself causes profound fatigue. "
                       "Most patients report severe fatigue weeks 4\u20136 and for weeks after treatment ends, "
@@ -431,9 +448,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Cognitive Changes (\u201cChemo Brain\u201d / \u201cRadiation Brain\u201d)"))
-    story.append(body("Many patients experience memory problems, concentration difficulties, slow processing, "
-                      "or word-finding difficulties. This can feel terrifying — like losing yourself. "
-                      "Be reassured: most cognitive effects improve significantly over 3\u20126 months after treatment."))
+    story.append(body("The tumor, treatment, seizures, sleep, mood, and medicines can affect energy, memory, speech, "
+                      "and thinking. Some changes improve, while others may last or need treatment. Tell your care "
+                      "team early about changes so they can look for a treatable cause and arrange speech, "
+                      "occupational, physical, or cognitive rehabilitation."))
     story.append(bullet("<b>Short-term memory:</b> Difficulty remembering recent conversations, appointments, names."))
     story.append(bullet("<b>Concentration:</b> Hard to focus, easy distraction, difficulty reading or following meetings."))
     story.append(bullet("<b>Processing speed:</b> Thinking feels \u201cslower.\u201d Decisions take longer."))
@@ -458,22 +476,22 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 5: SKIN & SCALP CARE ─────────────────────────
     story.append(section("Section 5 — Skin & Scalp Care"))
-    story.append(body("Scalp skin in the radiation field will become red, itchy, and may peel. Hair loss occurs in "
-                      "the treatment field and may be permanent."))
+    story.append(body("Hair loss and skin changes depend on the area and amount of radiation. Your scalp may become "
+                      "pink, dry, itchy, sore, or peel, but some people have little skin reaction. Wash gently with "
+                      "lukewarm water and a mild, fragrance-free product. Ask your care team which creams or hair-care "
+                      "products are safe. Report pain, blisters, drainage, or open skin."))
 
-    story.append(sub("Expected Skin Reaction"))
-    story.append(bullet("Weeks 1\u20132: Skin turns pink, itching begins."))
-    story.append(bullet("Weeks 3\u20134: Redness intensifies, dry desquamation (peeling)."))
-    story.append(bullet("Weeks 5+: May progress to moist desquamation (raw, weepy areas)."))
+    story.append(sub("Possible Skin Reaction"))
+    story.append(bullet("Weeks 1\u20132: Skin may turn pink, and itching may begin."))
+    story.append(bullet("Weeks 3\u20134: Redness may increase, with dry peeling (desquamation)."))
     story.append(spacer(4))
 
     story.append(sub("Scalp Care Protocol"))
-    story.append(numbered(1, "<b>Gentle washing:</b> Use baby shampoo or Cetaphil. Pat dry gently. No hair dryer."))
-    story.append(numbered(2, "<b>Moisturize liberally:</b> Aquaphor or CeraVe cream, 2\u20133 times daily."))
-    story.append(numbered(3, "<b>NO scratching:</b> Itching is maddening, but scratching causes infection. "
-                            "Apply moisturizer instead."))
-    story.append(numbered(4, "<b>Soft headwear:</b> Loose cotton hats only. No tight scalp coverings."))
-    story.append(numbered(5, "<b>SPF 45+ sunscreen or hat:</b> Treated scalp is permanently sun-sensitive."))
+    story.append(numbered(1, "<b>Moisturize if approved:</b> If your team approves, gentle creams or ointments (such as Aquaphor or CeraVe) may soothe dryness."))
+    story.append(numbered(2, "<b>NO scratching:</b> Itching can be frustrating, but scratching causes infection. "
+                            "Apply an approved moisturizer instead."))
+    story.append(numbered(3, "<b>Soft headwear:</b> Loose cotton hats only. No tight scalp coverings."))
+    story.append(numbered(4, "<b>SPF 50+ sunscreen or sun-protective hat:</b> Treated scalp can be extra sun-sensitive."))
     story.append(spacer(4))
 
     story.append(sub("Hair Loss"))
@@ -493,27 +511,32 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "This is temporary but requires vigilance to prevent serious infections."))
 
     story.append(sub("PJP Prophylaxis (Critical)"))
-    story.append(body("You will be prescribed Bactrim (trimethoprim-sulfamethoxazole) to prevent "
-                      "<i>Pneumocystis jirovecii</i> pneumonia (PJP). This is <b>essential.</b> "
-                      "Continue it until your blood counts recover — your team will tell you exactly when it is safe to stop based on your lab results, not a fixed calendar date."))
-    story.append(bullet("<b>Typical dose:</b> Double-strength tablet (800/160 mg) once or twice daily."))
-    story.append(bullet("<b>Side effects:</b> Mild nausea, rash (report immediately if rash develops)."))
-    story.append(bullet("<b>Drug interactions:</b> Tell all your doctors you are on Bactrim."))
+    story.append(body("During combined radiation and temozolomide, your team will prescribe Pneumocystis pneumonia "
+                      "(PJP) prevention medicine\u2014take only the specific medicine and schedule on your prescription. "
+                      "Continue it until your blood counts recover\u2014your team will tell you when it is safe to "
+                      "stop based on your lab results, not a fixed calendar date."))
+    story.append(bullet("Schedules and medications vary by patient (for example, allergies or lab values). Do "
+                        "not choose a dose or schedule from this guide. Ask your care team how and when to take it "
+                        "and when it is safe to stop. Call right away for a new or spreading rash, blisters, peeling "
+                        "skin, mouth sores, facial swelling, trouble breathing, fever, or much less urine."))
+    story.append(bullet("<b>Drug interactions:</b> Tell all your doctors and pharmacists which PJP-prevention medicine you are taking."))
     story.append(spacer(4))
 
     story.append(sub("Infection Prevention Strategies"))
     story.append(numbered(1, "<b>Hand hygiene:</b> Wash frequently, especially after public places or before meals."))
     story.append(numbered(2, "<b>Avoid sick contacts:</b> No visits from people with colds, flu, or infections."))
-    story.append(numbered(3, "<b>Food safety:</b> Avoid raw/undercooked meat, unpasteurized dairy, raw vegetables "
-                            "(if CD4 <50, which is rare with TMZ). Ask your oncologist."))
+    story.append(numbered(3, "<b>Food safety:</b> Wash produce thoroughly, avoid raw/undercooked meat and "
+                            "unpasteurized dairy, and ask your oncologist if you need any extra food precautions."))
     story.append(numbered(4, "<b>No live vaccines:</b> Flu shot (inactivated, not nasal) is OK. Ask before any vaccines."))
     story.append(numbered(5, "<b>Oral care:</b> Brush teeth gently, use soft toothbrush. Report mouth sores."))
     story.append(spacer(4))
 
     story.append(sub("Fever: The Red Flag"))
-    story.append(body("<b>Fever over 100.4\u00b0F during TMZ is a medical emergency.</b> "
-                      "Do NOT take Tylenol and wait. Call immediately or go to the ED. "
-                      "You may have a neutropenic infection requiring IV antibiotics."))
+    story.append(body("<b>Fever of 100.4\u00b0F (38.0\u00b0C) or higher during temozolomide is urgent.</b> "
+                      "Do NOT take acetaminophen (Tylenol) and wait. If you have known or possible low white blood "
+                      "cell counts (neutropenia), shaking chills, or feel very ill, go to the emergency department "
+                      "now and tell them you are on chemotherapy; otherwise call your oncology team immediately / "
+                      "the same day."))
 
     # ── SECTION 7: NUTRITION & WEIGHT ────────────────────────
     story.append(section("Section 7 — Nutrition & Weight"))
@@ -525,12 +548,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "This is <b>not</b> loss of willpower — steroids increase hunger hormones."))
     story.append(bullet("<b>Choose wisely:</b> High-protein, lower-sugar options. Greek yogurt, nuts, eggs, lean meats."))
     story.append(bullet("<b>Limit salt and sweets:</b> Both worsen steroid side effects."))
-    story.append(bullet("<b>Hydration:</b> 8+ cups of water daily minimum. Steroids worsen dehydration."))
+    story.append(bullet("<b>Hydration:</b> Ask your care team about your daily fluid goal, especially if you have heart or kidney disease or swelling."))
     story.append(spacer(4))
 
     story.append(sub("Nausea from TMZ"))
-    story.append(body("Nausea is usually mild if you take TMZ at bedtime on empty stomach and take Zofran beforehand. "
-                      "Ginger chews, peppermint tea, and small frequent meals help."))
+    story.append(body("Nausea is often mild if you take TMZ at bedtime on an empty stomach and take your prescribed anti-nausea medicine beforehand. "
+                      "Ginger chews (check with your team first if on blood thinners or low platelets), peppermint tea, and small frequent meals may help."))
     story.append(bullet("<b>Avoid:</b> Strong food smells, fatty foods, high-fiber foods (if diarrhea develops)."))
     story.append(bullet("<b>Try:</b> Soft, bland foods: crackers, broth, rice, applesauce, yogurt."))
     story.append(spacer(4))
@@ -569,36 +592,69 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("Caring for someone with a brain tumor is emotionally and physically exhausting. "
                       "Caregiver burnout is <b>real.</b>"))
     story.append(bullet("<b>Batch-cook and freeze meals</b> before treatment starts. Weeks 4\u20136 are hardest."))
-    story.append(bullet("<b>Help with logistics:</b> Drive to appointments, manage medications, handle appointments."))
+    story.append(bullet("<b>Help with logistics:</b> Drive to appointments and manage medications."))
     story.append(bullet("<b>Cognitive reminders:</b> Help with memory (lists, calendars) without being patronizing."))
     story.append(bullet("<b>Emotional support:</b> Listen without fixing. Your presence is enough."))
     story.append(bullet("<b>Respite care:</b> Ask social work about respite care options to give yourself breaks."))
     story.append(bullet("<b>Take care of yourself:</b> Your health matters too. Use support groups, therapy."))
 
     # ── RED FLAGS ────────────────────────────────────────────
-    story.append(PageBreak())
-    story.append(section("Red Flags: When to Call Us"))
-    story.append(bold("Contact your team IMMEDIATELY if you experience any of the following:"))
+    story.append(CondPageBreak(2.5*inch))
+    story.append(section("Red Flags: When to Call 911, Go to the ER, or Call Us"))
+    story.append(bold("<b>Call 911 now</b> for a first or new seizure, a seizure lasting 5 minutes or longer, "
+                      "repeated seizures without recovery, trouble breathing or waking, sudden weakness or numbness "
+                      "on one side, new trouble speaking or understanding speech, a sudden severe headache, fainting, "
+                      "or sudden severe confusion. Do not drive yourself or wait for the oncology office to call back. "
+                      "<b>Go to the emergency department now</b> for a fever of 100.4\u00b0F (38.0\u00b0C) or higher "
+                      "if you are on chemotherapy with known or possible low white blood cell counts (neutropenia), "
+                      "shaking chills, or feeling very ill (tell the ED you are on chemotherapy). "
+                      "<b>Call your oncology team immediately / the same day</b> for the other urgent symptoms below."))
     story.append(spacer(4))
 
     red_flags = [
-        ["Fever over 100.4\u00b0F",            "Possible neutropenic infection \u2014 URGENT"],
-        ["New or worsening headache with vomiting", "Increased intracranial pressure"],
-        ["New seizure or status epilepticus (>5 min)", "Call 911 if lasting >5 minutes"],
-        ["New weakness, numbness, or speech difficulty", "Possible tumor progression"],
-        ["Confusion, personality change, or extreme mood swings", "Needs urgent evaluation"],
-        ["Vision changes or eye pain",        "Needs evaluation"],
-        ["Difficulty walking, loss of balance", "Needs evaluation"],
-        ["Easy bruising, nosebleeds, blood in stool", "Low platelets \u2014 call us"],
-        ["Severe nausea/vomiting preventing food intake", "Dehydration risk"],
-        ["New rash (especially if on Bactrim)", "Possible drug reaction"],
+        ["First or new seizure, seizure lasting 5 minutes or longer, repeated seizures without recovery, or trouble breathing",
+         "Medical emergency \u2014 needs immediate stabilization",
+         "Call 911"],
+        ["Sudden one-sided weakness/numbness, trouble speaking, sudden severe headache, or fainting",
+         "Possible stroke, bleeding, or acute brain swelling",
+         "Call 911"],
+        ["Shortness of breath, chest pain, or trouble breathing",
+         "Possible blood clot, lung infection (including PJP), or severe reaction",
+         "Call 911 if severe / Go to ER now"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher",
+         "Possible serious infection or low white blood cells (do not mask with Tylenol and wait)",
+         "Go to ER now if low counts, chills, or very ill (tell ED you are on chemo); otherwise call oncology immediately"],
+        ["Yellowing of skin or eyes, or dark urine",
+         "Possible liver injury from temozolomide",
+         "Call clinic same day / ER if severe"],
+        ["Black/tarry or bloody stools, unusual bruising, or bleeding that will not stop",
+         "Possible low platelets or internal bleeding",
+         "Go to ER now for heavy bleeding or black stools / Call clinic same day for new bruising"],
+        ["New or worsening headache with vomiting",
+         "Possible rising intracranial pressure or swelling",
+         "Call clinic same day / ER if severe"],
+        ["Confusion, personality change, or extreme mood swings",
+         "Needs urgent evaluation for swelling, seizure, or medication effect",
+         "Call 911 if sudden or severe / Call clinic same day"],
+        ["New vision changes, eye pain, trouble walking, or loss of balance",
+         "Needs prompt neurologic evaluation",
+         "Call clinic same day / ER if sudden or severe"],
+        ["Severe nausea/vomiting preventing fluids or medicines",
+         "Dehydration risk",
+         "Call clinic same day / Go to ER if unable to keep fluids down"],
+        ["New or spreading rash, blisters, mouth sores, or facial swelling",
+         "Possible serious drug reaction (e.g., PJP medicine or antiseizure drug)",
+         "Go to ER now if blisters, facial swelling, or trouble breathing / Call clinic same day for mild rash"],
     ]
     rf_table = Table(
         [[Paragraph("Symptom", ST["red_flag_header"]),
-          Paragraph("Why It Matters", ST["red_flag_header"])]] +
-        [[Paragraph(s, ST["table_cell_bold"]), Paragraph(w, ST["table_cell"])]
-         for s, w in red_flags],
-        colWidths=[2.8*inch, 3.9*inch],
+          Paragraph("Why It Matters", ST["red_flag_header"]),
+          Paragraph("Action", ST["red_flag_header"])]] +
+        [[Paragraph(s, ST["table_cell_bold"]),
+          Paragraph(w, ST["table_cell"]),
+          Paragraph(a, ST["table_cell_bold"])]
+         for s, w, a in red_flags],
+        colWidths=[2.1*inch, 2.5*inch, 2.1*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -626,19 +682,22 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "not true progression. Your team will interpret this."))
 
     story.append(sub("Blood Count Monitoring"))
-    story.append(body("CBC (complete blood count) before each TMZ cycle to monitor for myelosuppression."))
+    story.append(body("Blood tests check infection-fighting cells, red blood cells, platelets, and liver health "
+                      "before and during treatment and after the last temozolomide dose. The schedule depends on "
+                      "your treatment phase and results. Ask your care team when each blood test is due."))
 
     story.append(sub("Cognitive Rehabilitation"))
     story.append(body("Occupational therapy and neuro-cognitive rehabilitation can help with memory, concentration, "
-                      "and processing speed. Recovery typically continues for 6\u201312 months post-treatment."))
+                      "and processing speed."))
 
     story.append(sub("Seizure Management"))
     story.append(body("Anti-seizure medications are continued per your neurologist\u2019s plan. Long-term use is common. "
-                      "Driving restrictions persist until cleared by neurology."))
+                      "Ask your clinician and state licensing agency when you may drive again."))
 
     story.append(sub("Endocrine Monitoring"))
     story.append(body("Radiation to the brain can affect pituitary function (growth hormone, cortisol, thyroid, "
-                      "reproductive hormones). Annual screening and monitoring are recommended."))
+                      "reproductive hormones) depending on the treated area. Ask your care team whether periodic "
+                      "hormone testing is right for you based on your radiation plan and symptoms."))
 
     story.append(sub("Thyroid Function"))
     story.append(body("If your thyroid is in the radiation field, TSH will be monitored periodically. "
@@ -649,12 +708,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "Many are treatable."))
 
     story.append(sub("Tumor Treating Fields (TTFields / Optune)"))
-    story.append(body("Some patients are offered Tumor Treating Fields (Optune) after radiation. This device "
-                      "delivers low-intensity electrical fields to the scalp that interfere with tumor cell division. "
+    story.append(body("Tumor Treating Fields may be offered to selected adults with a glioblastoma in the upper "
+                      "part of the brain after chemoradiation, usually with maintenance temozolomide. The device "
+                      "uses adhesive arrays on a shaved scalp and must be worn for many hours each day. Ask your care "
+                      "team about the possible benefit, skin care, daily workload, cost, and whether it fits your goals. "
                       "In the EF-14 trial, TTFields combined with TMZ improved both progression-free and overall "
-                      "survival compared to TMZ alone. The main supportive-care consideration is scalp skin "
-                      "irritation from the arrays, which is usually mild to moderate. Your neuro-oncologist "
-                      "will discuss whether TTFields is right for you."))
+                      "survival compared to TMZ alone."))
 
     story.append(sub("MGMT Methylation"))
     story.append(body("Your team may mention MGMT methylation status. This is a tumor biomarker: if your tumor "
@@ -663,13 +722,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "ask about it and it helps your team make treatment decisions."))
 
     story.append(sub("Pseudoprogression"))
-    story.append(body("After chemoradiation, MRI can sometimes look worse even when the tumor is not truly growing. "
-                      "This is called <b>pseudoprogression</b>. It is seen in about 20\u201330% of patients overall, "
-                      "and among scans that look newly progressive, roughly 36% prove to be pseudoprogression rather "
-                      "than true tumor growth. Most cases occur in the first few months after treatment, though the "
-                      "window can extend beyond 3 months. It can be hard to distinguish from real progression \u2014 "
-                      "advanced imaging (MR perfusion, MR spectroscopy, PET) and careful clinical monitoring help "
-                      "your team make the right call. <b>Do not panic if your first post-treatment MRI shows changes.</b>"))
+    story.append(body("After chemoradiation, an MRI may look worse because of treatment changes rather than tumor "
+                      "growth. This is called pseudoprogression and is most common in the first few months. If you "
+                      "are stable, your team may repeat the MRI before deciding what it means. Other scans may help, "
+                      "but no single test is perfect. Call promptly for new or worsening symptoms."))
 
     # ── RECOMMENDED PRODUCTS ─────────────────────────────────
     story.append(section("Recommended Products"))
@@ -678,8 +734,6 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     products = [
-        ["Chemotherapy", "Pill organizer (daily TMZ)",      "~$8",
-         "amazon.com/s?k=pill+organizer"],
         ["Anti-nausea", "Ginger chews (natural)",           "~$8",
          "amazon.com/s?k=Ginger+Chews"],
         ["Scalp Care", "Baby shampoo (Cetaphil)",           "~$5",
@@ -725,35 +779,48 @@ def build_guide(output_path: str, cfg: dict | None = None):
     ]))
     story.append(prod_table)
     story.append(spacer(6))
-    story.append(callout("Prescriptions (TMZ, Dexamethasone, anti-seizure meds, Bactrim, Zofran) "
-                          "will be sent to your pharmacy by your care team."))
+    story.append(callout("Prescriptions your care team orders (such as temozolomide, PJP-prevention medicine, "
+                          "anti-nausea medicine, and, if needed, dexamethasone or anti-seizure meds) will be sent to your pharmacy."))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _org_sub = " \u2014 ".join(p for p in [esc("institution"), esc("specialty")] if p)
+    if _org_sub:
+        story.append(sub(_org_sub))
+    if cfg.get("address_1"):
+        story.append(body(esc("address_1")))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc("address_2")))
         story.append(spacer(4))
 
     story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc('phone')}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
     story.append(spacer(10))
     story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
 
-    story.append(spacer(30))
+    story.append(spacer(8))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    _loc = " \u2014 ".join(p for p in [esc("institution"), esc("locations")] if p)
+    _closing_lines = [p for p in [
+        f"<b>{esc('doctor_name')}</b>" if cfg.get("doctor_name") else "",
+        esc("specialty"),
+        _loc,
+        f"Document Version {esc('version')}  |  {esc('version_date')}",
+    ] if p]
+    story.append(Paragraph("<br/>".join(_closing_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("cns")))
 
     # ── BUILD ───────────────────────────────────────────────────
     doc = SimpleDocTemplate(

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -19,6 +20,8 @@ from reportlab.platypus import (
     PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
 )
 from reportlab.pdfgen import canvas as canvasmod
+from xml.sax.saxutils import escape as xml_escape
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -44,11 +47,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -236,6 +239,7 @@ class PageNumCanvas(canvasmod.Canvas):
 # ── Document builder ───────────────────────────────────────────
 def build_guide(output_path: str, cfg: dict | None = None):
     cfg = {**DEFAULTS, **(cfg or {})}
+    esc = lambda k: xml_escape(str(cfg.get(k) or ""))
     story: list = []
 
     # ── COVER PAGE ──────────────────────────────────────────
@@ -248,16 +252,20 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph("Supportive Care Guide", ST["cover_sub"]))
     story.append(spacer(30))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc('patient_name')}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" — {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc("doctor_name"), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc("specialty"), ST["cover_author"]))
+    _cover_loc = " \u2014 ".join(p for p in [esc("institution"), esc("locations")] if p)
+    if _cover_loc:
+        story.append(Paragraph(_cover_loc, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
+    story.append(Paragraph(f"Version {esc('version')}  |  {esc('version_date')}", ST["cover_author"]))
     story.append(Paragraph("Evidence-based protocols from ASCO, ASTRO, NCCN guidelines<br/>"
                             "and bone metastases management literature",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
@@ -277,8 +285,8 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # Timeline table
     story.append(sub("Your Treatment Timeline"))
     timeline_data = [
-        ["Single Fraction",   "1 day",        "Quick treatment. Pain relief often begins within 1–2 weeks."],
-        ["Short Course",      "1–2 weeks",    "Multiple sessions. Pain relief typically within 2–4 weeks."],
+        ["Single Fraction",   "1 day",        "One visit. Convenient, and pain relief is similar to longer courses."],
+        ["Short Course",      "1–2 weeks",    "Several visits. Pain relief is similar and on a similar timeline."],
         ["Recovery Phase",    "2–4 weeks",    "Side effects are mild. Most patients manage at home."],
         ["Pain Assessment",   "4+ weeks",     "We reassess pain relief. Retreatment possible if needed."],
     ]
@@ -287,6 +295,13 @@ def build_guide(output_path: str, cfg: dict | None = None):
         timeline_data,
         col_widths=[1.6*inch, 1.2*inch, 4.0*inch],
     ))
+    story.append(spacer(4))
+    story.append(body("Radiation may be given in one visit or over several visits. For many uncomplicated "
+                      "painful bone spots, these choices give similar pain relief and work on a similar "
+                      "timeline. One visit is more convenient, but another treatment may be needed more "
+                      "often later. SBRT is a more focused option for selected people, but it is not "
+                      "better for everyone. Your care team will consider the bone involved, fracture or "
+                      "nerve risk, past radiation, overall health, travel, and your goals."))
     story.append(spacer(10))
 
     # ── GOLDEN RULES ────────────────────────────────────────
@@ -297,12 +312,15 @@ def build_guide(output_path: str, cfg: dict | None = None):
          "We are treating your pain, not trying to cure the cancer with this radiation. "
          "If your pain does not improve after 2–4 weeks, tell us. We have more options."),
         ("2. Pain Flare is Real (and Temporary)",
-         "Up to 40% of patients experience a temporary <b>increase</b> in pain for 2–5 days after treatment, "
-         "before it gets better. This is not a sign that treatment failed. Take your pain medications on schedule. "
-         "We may give you steroids to prevent this."),
+         "Some patients experience a temporary <b>increase</b> in pain for a few days after treatment, "
+         "before it gets better. This is not a sign that treatment failed. Take your pain medications as prescribed. "
+         "We sometimes prescribe a short steroid course to help prevent pain flare \u2014 ask us."),
         ("3. Protect Your Bones",
-         "Bone metastases weaken bones. Avoid heavy lifting (nothing over 10–15 lbs), sudden twisting, and falls. "
-         "Use assistive devices (cane, walker) if weight-bearing bones are affected. Watch for signs of fracture."),
+         "Your activity plan should match the bone that is affected and how strong it is. Ask your care team for "
+         "written instructions about walking, stairs, lifting, exercise, work, and driving. Until then, avoid "
+         "movements that cause sharp pain or put heavy force, impact, or twisting through the affected bone. "
+         "Ask whether you need a spine or orthopedic review, physical therapy, a brace, or a fitted cane or walker. "
+         "Use log-rolling only if your care team recommends it for you."),
         ("4. Keep Taking Your Other Medications",
          "Palliative radiation works <b>alongside</b> chemotherapy, immunotherapy, and other cancer treatments. "
          "Do not stop anything unless your team tells you to."),
@@ -315,23 +333,25 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # ── SECTION 1: PAIN FLARE ────────────────────────────────
     story.append(section("Section 1 \u2014 Pain Flare: What to Expect"))
     story.append(callout("A temporary increase in pain called a pain flare can happen within the first few days "
-                         "after treatment. Without preventive steroids, this has been reported in roughly one-third "
-                         "of patients after standard palliative RT, though rates vary by technique."))
+                         "after treatment. We sometimes prescribe a short steroid course to help prevent pain flare "
+                         "\u2014 ask us."))
 
     story.append(sub("Why Does Pain Flare Happen?"))
-    story.append(body("Radiation causes inflammation in the tumor and surrounding bone. "
-                      "This inflammation is part of the healing process, but it can hurt for a few days. "
-                      "It usually improves after the inflammation resolves."))
+    story.append(body("A pain flare is a temporary increase in pain during the first few days after radiation. "
+                      "The exact cause is not fully known; short-term swelling or inflammation may play a part. "
+                      "A flare does not prove that treatment is working or failing. Call sooner for sudden or "
+                      "severe pain, pain that keeps you from standing or walking, or pain with new weakness or numbness."))
 
     story.append(sub("What You Should Do"))
-    story.append(numbered(1, "<b>Continue your current pain medications.</b> Do NOT reduce them because you had treatment. "
-                           "Your body needs them now more than ever."))
-    story.append(numbered(2, "<b>Your doctor may prescribe dexamethasone</b> to reduce inflammation and prevent pain flare. "
-                           "For some single-fraction treatments, the evidence-based regimen is 8 mg orally at least 1 hour "
-                           "before treatment, then 8 mg daily for 4 additional days (5 days total). In a phase III trial, "
-                           "this reduced pain flare from 35% to 26%."))
-    story.append(numbered(3, "<b>Ice packs over the treated area:</b> 20 minutes on, 20 minutes off, several times daily. "
-                           "This helps with inflammation."))
+    story.append(numbered(1, "<b>Follow your prescribed pain plan safely.</b> Do not change your scheduled pain "
+                           "medicines on your own\u2014but if you feel overly drowsy, confused, or have slow/trouble "
+                           "breathing, get emergency help right away and call us before taking another dose."))
+    story.append(numbered(2, "We sometimes prescribe a short steroid course to help prevent pain flare \u2014 ask us."))
+    story.append(numbered(3, "Ask your care team before using heat, ice, tight wraps, or compression near the treated "
+                           "area. These may be unsafe over numb or fragile skin, a weak bone, poor blood flow, new "
+                           "swelling, or a fentanyl patch. New one-sided swelling, warmth, redness, or pain needs a "
+                           "same-day call. Ask how much fluid is right for you, especially if you have heart or kidney "
+                           "disease, swelling, or trouble drinking."))
     story.append(numbered(4, "<b>Be patient with pain relief.</b> Radiation pain relief takes <b>1–4 weeks</b> to fully develop. "
                            "You may not feel relief immediately. This is normal."))
 
@@ -344,52 +364,41 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("Pain is a symptom. Pain medications are <b>your friend</b> during this time. "
                       "Taking them as prescribed does NOT mean you are weak or drug-seeking."))
 
-    story.append(sub("The Pain Ladder"))
-    pain_data = [
-        ["Mild Pain",         "Acetaminophen (Tylenol) 500–1000mg every 6 hours, scheduled"],
-        ["Moderate Pain",     "NSAID (ibuprofen/naproxen) + acetaminophen, OR weak opioid (hydrocodone)"],
-        ["Moderate-Severe",   "Opioid medications (oxycodone, morphine). Take as prescribed, on schedule."],
-        ["Severe/Crisis",     "Strong opioids (long-acting morphine, fentanyl patches) + breakthrough medications"],
-    ]
-    story.append(table_simple(
-        ["Severity", "Treatment"],
-        pain_data,
-        col_widths=[1.6*inch, 4.2*inch],
-    ))
+    story.append(sub("Your Pain Plan"))
+    story.append(body("Use only the pain plan written for you. Some medicines are taken only when needed, while others "
+                      "are taken on a schedule. Ask your care team before adding acetaminophen, ibuprofen, naproxen, "
+                      "sleep medicine, alcohol, or any other medicine. Long-acting opioids and fentanyl patches are not "
+                      "for sudden pain or first-time opioid use. Opioids can cause constipation and dangerous sleepiness, "
+                      "so ask your care team for a bowel plan and whether you should keep naloxone at home. Call 911 if "
+                      "someone is hard to wake or is breathing very slowly."))
     story.append(spacer(4))
 
     story.append(sub("Key Principles"))
-    story.append(bullet("<b>Stay ahead of pain.</b> Take medications on a schedule, not just when pain spikes."))
     story.append(bullet("<b>Breakthrough pain:</b> Quick-acting medication for sudden pain spikes between scheduled doses."))
     story.append(bullet("<b>Report pain honestly.</b> We adjust regimens at every visit."))
-    story.append(bullet("<b>Constipation from opioids:</b> WILL happen. Start a stimulant laxative (senna) and/or "
-                        "polyethylene glycol (MiraLAX) the SAME DAY you start opioids. Stool softener alone (docusate) "
-                        "is not enough. If stimulant + PEG regimens fail, prescription agents (methylnaltrexone, "
-                        "naldemedine, naloxegol) are guideline-supported next options — ask your team."))
-    story.append(bullet("<b>Nausea from opioids:</b> Usually improves after 3–5 days. Zofran or ginger can help."))
+    story.append(bullet("<b>Nausea from opioids:</b> Often improves after 3\u20135 days. Prescribed anti-nausea medicine or ginger (check with your team first if on blood thinners) can help."))
     story.append(bullet("<b>Drowsiness:</b> Avoid driving/machinery initially. Usually improves after a few days."))
     story.append(bullet("<b>Never stop opioids abruptly</b> after regular use. Taper with your team to avoid withdrawal."))
 
     # ── SECTION 3: BONE SAFETY ───────────────────────────────
     story.append(section("Section 3 \u2014 Bone Safety & Fracture Prevention"))
-    story.append(body("Bone metastases are like <b>\u201ctermites in wood\u201d</b> \u2014 they tunnel through bone, "
-                      "weakening it from inside. The bone may look normal on the surface but is fragile inside. "
-                      "A pathologic fracture (break through a weak spot) is an emergency."))
+    story.append(body("Cancer can weaken a bone and raise the chance that it may break. The risk is different for each "
+                      "bone spot. Your scans and symptoms help your care team decide whether you need activity limits, "
+                      "a brace, surgery, or another treatment."))
 
     story.append(sub("Prevention Strategies"))
-    story.append(numbered(1, "<b>Avoid heavy lifting.</b> Nothing over 10–15 lbs in the area where metastases are located."))
-    story.append(numbered(2, "<b>Use assistive devices.</b> If spine, hip, or leg bones are affected: walker, cane, or brace. "
+    story.append(numbered(1, "<b>Use assistive devices.</b> If spine, hip, or leg bones are affected: walker, cane, or brace. "
                            "Your physical therapist will help."))
-    story.append(numbered(3, "<b>Move carefully.</b> Get up slowly from lying down. Avoid sudden twists or jerking motions."))
-    story.append(numbered(4, "<b>Fall prevention.</b> Remove tripping hazards at home (rugs, cords). Use grab bars in bathroom. "
+    story.append(numbered(2, "<b>Move carefully.</b> Get up slowly from lying down. Avoid sudden twists or jerking motions."))
+    story.append(numbered(3, "<b>Fall prevention.</b> Remove tripping hazards at home (rugs, cords). Use grab bars in bathroom. "
                            "Non-slip mats in shower."))
-    story.append(numbered(5, "<b>Log-roll if spine is affected.</b> Turn your body as a single unit (like a log rolling). "
-                           "Do not twist."))
 
     story.append(sub("Bone-Strengthening Medications"))
-    story.append(body("Your oncologist may prescribe <b>bisphosphonates</b> (zoledronic acid/Zometa) or <b>denosumab</b> (Xgeva) "
-                      "to strengthen bones and reduce fracture risk. These are given separately from radiation."))
-    story.append(bullet("<b>Calcium + Vitamin D:</b> Take supplementation as recommended by your team."))
+    story.append(body("Your oncologist may recommend a bone-modifying medicine to lower the chance of some bone problems, "
+                      "but it does not make every weak bone safe. Before treatment, tell your team about kidney problems, "
+                      "low calcium, dental disease, loose teeth, or planned dental work. Take calcium or vitamin D only if "
+                      "your care team tells you to. Call for jaw pain, a mouth sore that does not heal, tingling around the "
+                      "mouth, muscle cramps, or spasms."))
 
     story.append(sub("Red Flags: Possible Fracture"))
     story.append(bullet("<b>Sudden severe pain in a bone area</b> (worse than baseline)"))
@@ -402,65 +411,65 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # ── SECTION 4: SPINAL CORD COMPRESSION (EMERGENCY) ────────
     story.append(section("Section 4 \u2014 Spinal Cord Compression: EMERGENCY"))
     story.append(callout("<b>Spinal cord compression is a TRUE MEDICAL EMERGENCY.</b> Symptoms can progress to permanent paralysis "
-                         "within 24–48 hours. If you have ANY of these symptoms, go to the ER immediately."))
+                         "within 24–48 hours. If you have severe pain at night, weakness, numbness, trouble walking, or a new bladder or bowel change, go to the ER immediately."))
 
     story.append(sub("Symptoms to Watch For"))
-    story.append(bullet("<b>New or rapidly worsening back pain</b>"))
+    story.append(bullet("<b>New or rapidly worsening back pain:</b> Call your oncology team the same day. Go to the ER "
+                        "now for severe pain at night, weakness, numbness, trouble walking, or a new bladder or bowel change."))
     story.append(bullet("<b>Weakness or numbness in legs</b> (or arms if neck is affected)"))
     story.append(bullet("<b>Difficulty walking, unsteady gait, or foot drag</b>"))
     story.append(bullet("<b>Loss of bladder control</b> (inability to urinate or sudden incontinence)"))
     story.append(bullet("<b>Loss of bowel control</b> (new incontinence or inability to pass stool)"))
     story.append(bullet("<b>Saddle numbness</b> (numbness in buttocks and inner thighs)"))
 
-    story.append(body("<b>If you experience ANY of the above: CALL 911 or GO TO THE ER IMMEDIATELY.</b> "
-                      "Call us on the way if possible. Delay of even 24 hours can mean permanent paralysis. "
-                      "Doctors often start dexamethasone right away (typically 16 mg daily per current guidelines) "
-                      "while arranging urgent MRI and treatment. When feasible, surgery followed by postoperative "
-                      "radiation is preferred over radiation alone."))
+    story.append(body("Call 911 or go to the emergency department now for new weakness, new numbness around the "
+                      "buttocks or inner thighs, new trouble walking, loss of bladder or bowel control, or inability "
+                      "to urinate. Do not drive yourself if you are weak, numb, or unsteady. The hospital team may "
+                      "arrange an urgent MRI and start a steroid if it is safe for you. Some people benefit from surgery "
+                      "followed by radiation; others are treated with radiation alone."))
 
     # ── SECTION 5: SIDE EFFECTS BY LOCATION ──────────────────
     story.append(section("Section 5 \u2014 Side Effects (by Treatment Location)"))
-    story.append(body("Palliative radiation causes <b>mild</b> side effects for most patients, and they resolve quickly. "
-                      "Below is what to expect based on where the radiation is aimed."))
+    story.append(body("Many people have few side effects, but the type and severity depend on the area treated, the "
+                      "treatment plan, other cancer medicines, and your health. Side effects may build for several days "
+                      "after treatment ends. Your care team will explain what to expect for your treatment area and when "
+                      "to call."))
 
-    story.append(sub("Spine & Pelvis"))
-    story.append(bullet("<b>Nausea:</b> Usually mild. Zofran or ginger helps. Eat small, frequent meals."))
-    story.append(bullet("<b>Diarrhea:</b> Mild, typically 1–2 weeks. Loperamide (Imodium) can help. Avoid high-fiber foods."))
-    story.append(bullet("<b>Fatigue:</b> Usually mild. Rest when needed, stay active when possible."))
+    story.append(sub("Spine &amp; Pelvis"))
+    story.append(bullet("<b>Nausea:</b> Often mild. Prescribed anti-nausea medicine or ginger (check with your team first if on blood thinners) may help. Eat small, frequent meals."))
+    story.append(bullet("<b>Diarrhea:</b> Often mild, typically 1\u20132 weeks. Ask your team before taking loperamide (Imodium), especially if you have fever, bloody stool, or severe belly pain. Limit high-fiber foods if diarrhea develops."))
+    story.append(bullet("<b>Swallowing discomfort (esophagitis):</b> Radiation to the mid-back (thoracic spine) can cause temporary soreness when swallowing; tell your team if swallowing becomes painful or difficult."))
+    story.append(bullet("<b>Fatigue:</b> Often mild. Rest when needed, stay active when possible."))
 
-    story.append(sub("Ribs & Chest Wall"))
-    story.append(bullet("<b>Skin irritation:</b> Mild redness that resolves in 1–2 weeks."))
-    story.append(bullet("<b>Cough:</b> Possible if lungs are in the field. Usually resolves within 2–4 weeks."))
+    story.append(sub("Ribs &amp; Chest Wall"))
+    story.append(bullet("<b>Skin irritation:</b> Mild redness that resolves in 1\u20132 weeks."))
+    story.append(bullet("<b>Swallowing discomfort (esophagitis):</b> Radiation to the mid-back (thoracic spine) or ribs near the center of the chest can cause temporary swallowing discomfort; call us if swallowing worsens."))
+    story.append(bullet("<b>Cough:</b> Possible if lungs are in the field. Usually resolves within 2\u20134 weeks."))
     story.append(bullet("<b>Shortness of breath:</b> If it develops or worsens, call us."))
 
     story.append(sub("Arms & Legs (Extremity Metastases)"))
     story.append(bullet("<b>Minimal side effects.</b> Skin may be slightly red at the treatment area."))
-    story.append(bullet("<b>Swelling:</b> Possible but usually mild. Elevation and compression (if tolerated) help."))
 
     story.append(sub("Shoulder & Hip"))
     story.append(bullet("<b>Stiffness:</b> Gentle range-of-motion exercises help."))
     story.append(bullet("<b>Skin changes:</b> Mild redness or darkening. Resolves over weeks."))
 
     story.append(sub("General"))
-    story.append(bullet("<b>Fatigue:</b> Short-course palliative RT causes MILD fatigue, much less than long curative courses."))
     story.append(bullet("<b>Skin:</b> Mild redness at treatment site, resolves in 1–2 weeks. Use gentle moisturizer (Aquaphor, Eucerin)."))
 
     # ── SECTION 6: RETREATMENT ───────────────────────────────
     story.append(section("Section 6 \u2014 Retreatment"))
     story.append(body("If your pain returns months or years later in the same bone area, "
-                      "<b>we can often re-treat that area</b>. Retreatment is safe in many situations. "
-                      "A systematic review found an overall pain response around 68%, and many patients report "
-                      "improved pain and quality of life."))
+                      "<b>we can often re-treat that area</b>. Retreatment is safe in many situations, and "
+                      "many patients (roughly 6 in 10 in published studies) report improved pain and quality of life."))
     story.append(body("<b>If pain returns: Tell us. Do not assume nothing more can be done.</b> "
                       "We have many tools to help manage your pain."))
     story.append(spacer(4))
 
     story.append(sub("SBRT (Stereotactic Body Radiation)"))
-    story.append(body("For some patients who are otherwise doing well, a more focused treatment called SBRT may be "
-                      "considered. Per the ASTRO 2024 update, SBRT is conditionally recommended over conventional "
-                      "palliative RT in selected good-performance-status patients without neurologic symptoms and "
-                      "without surgical intervention. It is not the default for everyone, and the choice depends on "
-                      "prognosis, tumor location, prior radiation, and whether there are neurologic symptoms."))
+    story.append(body("SBRT is a more focused option for selected people, but it is not better for everyone. Your care "
+                      "team will consider the bone involved, fracture or nerve risk, past radiation, overall health, "
+                      "travel, and your goals."))
     story.append(spacer(4))
 
     story.append(sub("Cement Augmentation"))
@@ -470,8 +479,8 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 7: FATIGUE & DAILY LIFE ──────────────────────
     story.append(section("Section 7 \u2014 Fatigue & Daily Life"))
-    story.append(body("Fatigue from short-course palliative radiation is usually <b>mild</b>, "
-                      "much milder than long curative courses. Most patients can continue daily activities during treatment."))
+    story.append(body("Fatigue from short-course palliative radiation is often <b>mild</b>, "
+                      "typically milder than long curative courses. Most patients can continue daily activities during treatment."))
     story.append(bullet("<b>Rest when needed.</b> Your body is healing."))
     story.append(bullet("<b>Stay active when possible.</b> Light walking encourages blood flow and mood."))
     story.append(bullet("<b>Accept help.</b> Let family and friends assist with meals, errands, chores."))
@@ -482,13 +491,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("General Guidelines"))
     story.append(numbered(1, "<b>Protein intake:</b> Aim for adequate protein (discuss target with dietitian)."))
-    story.append(numbered(2, "<b>Hydration:</b> Drink 64 oz (2 liters) of water daily as a baseline."))
-    story.append(numbered(3, "<b>Avoid irritants</b> if nausea occurs: spicy, greasy, very hot foods."))
-    story.append(numbered(4, "<b>Eat frequent small meals</b> rather than 3 large ones if appetite is reduced."))
+    story.append(numbered(2, "<b>Avoid irritants</b> if nausea occurs: spicy, greasy, very hot foods."))
+    story.append(numbered(3, "<b>Eat frequent small meals</b> rather than 3 large ones if appetite is reduced."))
 
     story.append(sub("If Nauseous"))
     story.append(bullet("<b>Small, frequent meals</b> with bland foods (crackers, toast, plain chicken)."))
-    story.append(bullet("<b>Ginger tea</b> or candied ginger can ease nausea."))
+    story.append(bullet("<b>Ginger tea</b> or candied ginger can ease nausea (check with your team first if on blood thinners)."))
     story.append(bullet("<b>Zofran (ondansetron)</b> may be prescribed to prevent nausea."))
     story.append(bullet("<b>Nutritional supplements:</b> Ensure, Boost shakes if appetite is very poor."))
 
@@ -513,8 +521,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "These conversations help us provide care that aligns with <b>your</b> values, not just medical defaults."))
     story.append(bullet("<b>Advance directives:</b> Document your wishes if you become unable to make decisions."))
     story.append(bullet("<b>Healthcare proxy:</b> Designate someone you trust to make medical decisions for you."))
-    story.append(bullet("<b>Hospice is NOT giving up.</b> It is expert symptom management, comfort care, and support "
-                        "when cure is no longer the goal. Many patients live months or years with high quality of life on hospice."))
+    story.append(bullet("Palliative care helps with symptoms, stress, and quality of life at any stage of serious cancer. "
+                        "It can be given while cancer treatment continues. Hospice is comfort-focused care for people "
+                        "whose doctors believe they may have about six months or less if the illness follows its usual "
+                        "course. Hospice can continue longer when a person still qualifies. Ask for either service when "
+                        "you want more support."))
 
     story.append(sub("For Caregivers"))
     story.append(bullet("<b>You matter too.</b> Caregiver burnout is real. Ask about respite care."))
@@ -525,27 +536,53 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # ── RED FLAGS (PageBreak before) ─────────────────────────
     story.append(PageBreak())
     story.append(section("Red Flags: When to Call or Go to the ER"))
-    story.append(bold("Call us immediately if you experience any of the following:"))
+    story.append(bold("Some of these need 911 or the emergency room, and some need a same-day call to us. "
+                      "The Action column tells you which. When in doubt, call 911 for trouble breathing, chest pain, "
+                      "fainting, new weakness or numbness, loss of bladder or bowel control, or someone who is hard "
+                      "to wake or breathing very slowly."))
     story.append(spacer(4))
 
     red_flags = [
-        ["Sudden severe bone pain with inability to bear weight",  "Possible pathologic fracture \u2014 ER"],
-        ["New leg weakness or numbness",                            "Possible spinal cord compression \u2014 ER"],
-        ["Loss of bladder or bowel control",                        "Possible spinal cord compression \u2014 ER"],
-        ["Fever over 100.4\u00b0F",                                 "Possible infection"],
-        ["Pain significantly worse 1 week after treatment",         "May need re-evaluation"],
-        ["New or worsening shortness of breath",                    "Multiple causes \u2014 needs assessment"],
-        ["Confusion or altered mental status",                      "Urgent evaluation needed"],
-        ["Fall with new pain or deformity",                         "Possible fracture \u2014 needs imaging"],
-        ["Uncontrolled nausea/vomiting",                            "Dehydration risk"],
-        ["Chest pain or severe pressure",                           "Possible cardiac issue \u2014 ER"],
+        ["New or worsening leg or arm weakness, or sudden inability to walk",
+         "Possible spinal cord compression \u2014 time-sensitive emergency",
+         "Call 911 / Go to ER now"],
+        ["Numbness or tingling in groin or saddle area (buttocks/inner thighs)",
+         "Possible spinal cord compression \u2014 time-sensitive emergency",
+         "Call 911 / Go to ER now"],
+        ["New loss of bladder or bowel control, or inability to urinate",
+         "Possible spinal cord compression \u2014 time-sensitive emergency",
+         "Call 911 / Go to ER now"],
+        ["Sudden severe bone pain, inability to bear weight, or fall with new pain/deformity",
+         "Possible pathologic bone fracture \u2014 needs urgent imaging",
+         "Call 911 / Go to ER now"],
+        ["Chest pain/pressure, severe trouble breathing, or hard to wake / very slow breathing",
+         "Possible cardiac, lung, blood clot, or opioid emergency",
+         "Call 911"],
+        ["Confusion or sudden change in alertness",
+         "Urgent evaluation needed (metabolic, medication, or neurologic cause)",
+         "Go to ER now / Call 911 if severe"],
+        ["New or worsening back or bone pain WITHOUT weakness, numbness, or bladder/bowel changes",
+         "Needs prompt evaluation (go to ER now if severe night pain or nerve signs develop)",
+         "Call clinic same day"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher",
+         "Possible infection (urgent if on chemotherapy)",
+         "Go to ER now if on chemo with low counts, chills, or very ill; otherwise call clinic same day"],
+        ["New or worsening shortness of breath (mild/moderate) or worsening trouble swallowing",
+         "Possible treatment irritation, lung, or heart issue",
+         "Call clinic same day / Call 911 if severe"],
+        ["Pain significantly worse and not improving after 5\u20137 days, or uncontrolled vomiting",
+         "May need medication adjustment or dehydration care",
+         "Call clinic same day / Go to ER if unable to keep fluids down"],
     ]
     rf_table = Table(
         [[Paragraph("Symptom", ST["red_flag_header"]),
-          Paragraph("Why It Matters", ST["red_flag_header"])]] +
-        [[Paragraph(s, ST["table_cell_bold"]), Paragraph(w, ST["table_cell"])]
-         for s, w in red_flags],
-        colWidths=[2.8*inch, 3.9*inch],
+          Paragraph("Why It Matters", ST["red_flag_header"]),
+          Paragraph("Action", ST["red_flag_header"])]] +
+        [[Paragraph(s, ST["table_cell_bold"]),
+          Paragraph(w, ST["table_cell"]),
+          Paragraph(a, ST["table_cell_bold"])]
+         for s, w, a in red_flags],
+        colWidths=[2.2*inch, 2.4*inch, 2.1*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -568,14 +605,17 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Pain Reassessment"))
     story.append(body("We will reassess your pain at follow-up visits (typically 2–4 weeks after treatment). "
-                      "If pain is not improving, we can try different medications, repeater, or other approaches."))
+                      "If pain is not improving, we can check the cause and discuss another medicine, more radiation, "
+                      "a procedure, rehabilitation, or surgery."))
 
     story.append(sub("Retreatment Options"))
     story.append(body("If pain returns months or years later, we can often re-treat the same area. "
                       "<b>Do not hesitate to contact us if pain recurs.</b>"))
 
     story.append(sub("Bone-Strengthening Agents"))
-    story.append(body("Your oncologist may continue bisphosphonates or denosumab long-term to reduce fracture risk."))
+    story.append(body("Your oncologist may continue bisphosphonates or denosumab long-term to reduce fracture risk. "
+                      "Do not skip or stop denosumab without talking to your oncologist. Stopping it can raise the "
+                      "risk of spine fractures."))
 
     story.append(sub("Orthopedic Evaluation"))
     story.append(body("If bones are very weak or fractures occur, orthopedic surgery may be an option. "
@@ -593,8 +633,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     products = [
         ["Pain Management",   "Pill organizer (7-day)",        "~$8",    ""],
-        ["Pain Management",   "Ice packs (reusable set)",       "~$10",   ""],
-        ["Pain Management",   "Heating pad (electric)",         "~$20",   ""],
+        ["Pain Management",   "Ice/heat packs (ask team first)", "~$10", "Ask your care team before using ice or heat on treated skin"],
         ["Bone Safety",       "Non-slip bath mat",              "~$15",   ""],
         ["Bone Safety",       "Grab bars (bathroom)",           "~$25",   ""],
         ["Bone Safety",       "Reacher/grabber tool",           "~$12",   ""],
@@ -619,7 +658,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
           Paragraph(cost, ST["table_cell"]),
           Paragraph(note, ST["table_cell"])]
          for cat, prod, cost, note in products],
-        colWidths=[1.1*inch, 2.1*inch, 0.8*inch, 1.7*inch],
+        colWidths=[1.15*inch, 2.05*inch, 0.95*inch, 2.55*inch],
         repeatRows=1,
     )
     prod_table.setStyle(TableStyle([
@@ -641,28 +680,43 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _org_sub = " \u2014 ".join(p for p in [esc("institution"), esc("specialty")] if p)
+    if _org_sub:
+        story.append(sub(_org_sub))
+    if cfg.get("address_1"):
+        story.append(body(esc("address_1")))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc("address_2")))
         story.append(spacer(4))
 
     story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
-    story.append(spacer(10))
-    story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
+    _phone_inline = esc("phone") if cfg.get("phone") else "___________________________"
+    story.append(body(f"Your care team phone: {_phone_inline}. Call the oncology team "
+                      "the same day for new or quickly worsening pain, a fever of 100.4\u00b0F (38.0\u00b0C) or higher "
+                      "(go to the ER now if on chemotherapy with known or possible low white blood cell counts, chills, "
+                      "or feeling very ill), repeated vomiting, new swelling, worsening trouble swallowing, or symptoms "
+                      "your care plan does not control. Call 911 for new weakness or numbness, new trouble walking, loss "
+                      "of bladder or bowel control, severe trouble breathing, chest pressure, heavy bleeding, or a person "
+                      "who is hard to wake or breathing very slowly."))
 
     story.append(spacer(30))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    _loc = " \u2014 ".join(p for p in [esc("institution"), esc("locations")] if p)
+    _closing_lines = [p for p in [
+        f"<b>{esc('doctor_name')}</b>" if cfg.get("doctor_name") else "",
+        esc("specialty"),
+        _loc,
+        f"Document Version {esc('version')}  |  {esc('version_date')}",
+    ] if p]
+    story.append(Paragraph("<br/>".join(_closing_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("palliative")))
 
     # ── BUILD ───────────────────────────────────────────────────
     doc = SimpleDocTemplate(
@@ -723,4 +777,4 @@ if __name__ == "__main__":
            "phone": args.phone}
 
     path = build_guide(args.output, cfg)
-    print(f"✓ Guide generated: {path}")
+    print(f"Generated: {path}")

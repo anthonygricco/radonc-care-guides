@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import sys
 import os
+from xml.sax.saxutils import escape as xml_escape
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -19,6 +21,7 @@ from reportlab.platypus import (
     PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -45,11 +48,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.5",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -225,6 +228,40 @@ def table_green(header_row, data_rows, col_widths=None):
     return t
 
 
+def table_red_flag(header_row, data_rows, col_widths=None):
+    """Build a styled table with red header for warning content."""
+    all_rows = [
+        [Paragraph(c, ST["red_flag_header"]) for c in header_row]
+    ] + [
+        [Paragraph(c, ST["table_cell_bold"] if i in (0, len(row) - 1) else ST["table_cell"])
+         for i, c in enumerate(row)]
+        for row in data_rows
+    ]
+    t = Table(all_rows, colWidths=col_widths, repeatRows=1)
+    style_cmds = [
+        ("BACKGROUND",  (0, 0), (-1, 0), RED_ALERT),
+        ("TEXTCOLOR",   (0, 0), (-1, 0), WHITE),
+        ("ALIGN",       (0, 0), (-1, 0), "CENTER"),
+        ("VALIGN",      (0, 0), (-1, -1), "TOP"),
+        ("FONTNAME",    (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE",    (0, 0), (-1, 0), 10),
+        ("BOTTOMPADDING",(0, 0),(-1, 0), 8),
+        ("TOPPADDING",  (0, 0), (-1, 0), 8),
+        ("GRID",        (0, 0), (-1, -1), 0.5, HexColor("#CCCCCC")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, HexColor("#FFE8E8")]),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING",(0, 0), (-1, -1), 8),
+        ("TOPPADDING",  (0, 1), (-1, -1), 6),
+        ("BOTTOMPADDING",(0, 1),(-1, -1), 6),
+    ]
+    t.setStyle(TableStyle(style_cmds))
+    return t
+
+
+def esc(val) -> str:
+    return xml_escape(str(val))
+
+
 # ── Page callbacks ─────────────────────────────────────────────
 class PageNumCanvas(canvasmod.Canvas):
     """Adds page numbers and a subtle header line on every page."""
@@ -278,131 +315,102 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph("DURING RADIATION", ST["cover_title"]))
     story.append(spacer(10))
     story.append(Paragraph("Your Guide to a Smoke-Free", ST["cover_sub"]))
-    story.append(Paragraph("Treatment & Recovery", ST["cover_sub"]))
+    story.append(Paragraph("Treatment &amp; Recovery", ST["cover_sub"]))
     story.append(spacer(30))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" \u2014 {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    loc_parts = [esc(cfg["institution"])] if cfg.get("institution") else []
+    if cfg.get("locations"):
+        loc_parts.append(esc(cfg["locations"]))
+    if loc_parts:
+        story.append(Paragraph(" \u2014 ".join(loc_parts), ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based protocols from NCCN, American Cancer Society, "
-                            "NEJM, JAMA Oncology, and CDC clinical practice guidelines",
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
+    story.append(Paragraph("Evidence-based guidance from NCCN Smoking Cessation Guidelines, CDC, and published oncology studies",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── WHY THIS MATTERS ─────────────────────────────────────
-    story.append(section("Why Quitting Now Changes Everything"))
-    story.append(body("You have made the decision to fight your cancer with radiation therapy. "
-                      "Quitting smoking is <b>the single most important thing you can do right now</b> "
-                      "to help your treatment succeed. This is not a lecture \u2014 it is a medical fact "
-                      "that will directly affect your outcome."))
+    story.append(section("Quitting Smoking During Treatment"))
+    story.append(body("Stopping smoking is one of the most helpful steps you can take during cancer "
+                      "treatment. People who stop often live longer and may have better cancer control "
+                      "and fewer treatment problems. The amount of benefit differs by cancer, stage, "
+                      "treatment, and smoking history. These studies show group averages and do not "
+                      "predict one person's outcome. In the lung SBRT study, 2-year overall survival "
+                      "was 78% among people who quit and 69% among people who continued smoking. "
+                      "Smoking after treatment also raises the chance of another smoking-related cancer, "
+                      "but the risk differs for each person and falls over time after quitting."))
+    story.append(body("Nicotine dependence is treatable. Many people need more than one try. Cravings "
+                      "rise and fade, may last longer than a few minutes, and can return. Medicine, "
+                      "counseling, and support can help. If you smoke after your quit date, start again "
+                      "and tell your care team so the plan can be adjusted."))
     story.append(spacer(6))
 
-    story.append(sub("The Science: How Smoking Sabotages Radiation"))
-    story.append(body("Radiation therapy works by damaging cancer cell DNA. But here\u2019s the critical part: "
-                      "radiation needs <b>oxygen</b> to be most effective. Well-oxygenated tumor cells are "
-                      "<b>3 times more sensitive</b> to radiation than oxygen-starved cells."))
-    story.append(spacer(4))
-    story.append(body("When you smoke, carbon monoxide from cigarettes binds to your red blood cells "
-                      "(forming carboxyhemoglobin), <b>reducing oxygen delivery to your tumor by up to 15%</b>. "
-                      "This creates \u201ctumor hypoxia\u201d \u2014 exactly the conditions that let cancer cells "
-                      "survive radiation."))
-    story.append(spacer(4))
-    story.append(callout("<b>Translation:</b> Every cigarette you smoke during radiation gives your cancer "
-                          "cells a better chance of surviving treatment."))
+    story.append(body("Radiation generally works better when cancer tissue has enough oxygen. Cigarette "
+                      "smoke raises carbon monoxide in the blood and can reduce oxygen available to tissues. "
+                      "After you stop smoking, nicotine and carbon monoxide levels fall over the next few "
+                      "days. Over weeks to months, circulation, breathing, taste, smell, and cough may "
+                      "improve. These changes support treatment and recovery, but we cannot predict the "
+                      "exact hour, day, or percent change in how one person's tumor responds."))
 
     story.append(sub("The Numbers That Matter"))
-    story.append(body("These are not estimates. These are published results from clinical trials:"))
     story.append(spacer(4))
 
     outcome_data = [
-        ["Complete tumor response",       "74%",    "45%",    "Browman et al., NEJM 1993"],
-        ["2-year overall survival",       "66%",    "39%",    "Browman et al., NEJM 1993"],
-        ["2-year survival (SBRT, lung)",  "78%",    "55%",    "PubMed 26598909"],
-        ["Locoregional recurrence risk",  "Baseline", "2.2\u00d7 higher", "Meta-analysis, 2019"],
-        ["Mortality risk",                "Baseline", "1.85\u00d7 higher", "Meta-analysis, 2019"],
-        ["Severe mucositis (H&N RT)",     "Lower",   "Significantly higher", "PMC 9031077"],
+        ["Complete tumor response (head &amp; neck)",       "74%",    "45%",    "Browman et al., NEJM 1993"],
+        ["2-year overall survival (head &amp; neck)",       "66%",    "39%",    "Browman et al., NEJM 1993"],
+        ["Locoregional recurrence risk (head &amp; neck)",  "Baseline", "2.2\u00d7 higher", "Meta-analysis, 2019"],
+        ["Mortality risk (head &amp; neck)",                "Baseline", "1.85\u00d7 higher", "Meta-analysis, 2019"],
+        ["Severe mucositis (H&amp;N RT)",                   "Lower",   "More common in several studies", "Published review"],
     ]
     story.append(table_simple(
         ["Outcome", "Quitters / Non-Smokers", "Continued Smokers", "Source"],
         outcome_data,
-        col_widths=[1.6*inch, 1.5*inch, 1.3*inch, 1.5*inch],
+        col_widths=[1.8*inch, 1.5*inch, 1.6*inch, 1.8*inch],
     ))
     story.append(spacer(8))
-
-    story.append(callout("<b>Bottom line:</b> Quitting smoking during radiation therapy can improve "
-                          "your cure rate by 30\u201350% and cut your risk of recurrence nearly in half. "
-                          "No other intervention you can do on your own has this much impact."))
-
-    story.append(sub("It Is Never Too Late \u2014 Even With Advanced Cancer"))
-    story.append(body("A 2025 study from JNCCN tracked over <b>13,000 cancer patients</b> and found that "
-                      "those who quit smoking within 6 months of diagnosis had <b>half the risk of dying</b> "
-                      "compared to those who kept smoking. This benefit held across <b>all cancer types and stages "
-                      "\u2014 including stages III and IV</b> \u2014 where patients who quit gained nearly "
-                      "<b>a full additional year of life</b> over those who continued smoking."))
-    story.append(spacer(4))
-    story.append(callout("<b>If anyone has ever told you \u201cwhat\u2019s the point, I already have cancer\u201d "
-                          "\u2014 this study proves them wrong. Every day you don\u2019t smoke matters.</b>"))
 
     # ── HEALTH BENEFITS TIMELINE ─────────────────────────────
     story.append(section("Your Body Starts Healing Immediately"))
     story.append(body("The moment you stop smoking, your body begins to repair itself. "
-                      "These improvements happen on a predictable timeline:"))
+                      "According to CDC and American Cancer Society guidance, health benefits of quitting often follow a timeline like this:"))
     story.append(spacer(4))
 
     timeline_data = [
-        ["20 minutes",     "Heart rate and blood pressure drop toward normal."],
-        ["2 hours",        "Circulation improves. Hands and feet feel warmer."],
-        ["24 hours",       "Carbon monoxide eliminated from blood. Heart attack risk drops. "
-                           "Oxygen delivery to your tumor begins improving."],
-        ["48 hours",       "Nerve endings start regenerating. Taste and smell sharpen."],
-        ["72 hours",       "No nicotine remaining in your body. Bronchial tubes relax. "
-                           "Breathing becomes easier."],
-        ["2 weeks",        "Circulation significantly improved. Lung function starts increasing. "
-                           "Your radiation treatments become more effective."],
-        ["1 month",        "Coughing and shortness of breath decrease. Cilia (tiny hair-like "
-                           "structures in your lungs) regain function \u2014 clearing mucus and "
-                           "reducing infection risk."],
-        ["3\u20139 months",  "Lung function increases by up to 10%. Coughing, wheezing, and "
-                           "breathing problems continue to improve."],
-        ["1 year",         "Heart attack risk drops to 50% of a smoker\u2019s."],
-        ["10 years",       "Lung cancer risk drops to 50% of a continuing smoker\u2019s."],
+        ["Minutes to hours",  "Heart rate and blood pressure begin to drop; carbon monoxide in your blood drops toward normal."],
+        ["Weeks to 3 months", "Circulation improves and lung function begins to increase."],
+        ["1 to 12 months",    "Coughing and shortness of breath decrease; lung cilia (tiny hair-like structures) recover normal cleaning function."],
+        ["1 to 2 years",      "Risk of heart attack drops sharply."],
+        ["3 to 6 years",      "Added risk of coronary heart disease drops by half."],
+        ["5 to 10 years",     "Risk of mouth, throat, and voice box cancers drops by half; stroke risk decreases."],
+        ["10 years",          "Risk of lung cancer drops by about half (compared with someone who still smokes); risk of bladder, esophagus, and kidney cancers decreases."],
+        ["15 years",          "Risk of coronary heart disease is close to that of a person who never smoked."],
     ]
     story.append(table_green(
-        ["After Quitting", "What Happens in Your Body"],
+        ["After Quitting", "What Happens in Your Body (CDC / ACS)"],
         timeline_data,
-        col_widths=[1.2*inch, 5.5*inch],
+        col_widths=[1.4*inch, 5.3*inch],
     ))
     story.append(spacer(8))
-    story.append(callout("<b>For radiation patients specifically:</b> Within 24\u201348 hours of quitting, "
-                          "your blood\u2019s oxygen-carrying capacity begins improving \u2014 meaning your radiation "
-                          "treatments start working better almost immediately."))
 
     # ── THE GOLDEN RULES ───────────────────────────────────────
     story.append(section("The Golden Rules"))
 
     rules = [
-        ("1. Set a Quit Date \u2014 Ideally Before Treatment Starts",
-         "Pick a date, tell your care team, and start medication 1\u20132 weeks before. "
-         "If treatment has already started: <b>quit today.</b> Even quitting mid-treatment "
-         "improves outcomes. There is no point at which it\u2019s \u201ctoo late.\u201d"),
-        ("2. Use Medication \u2014 Don\u2019t White-Knuckle It",
-         "Willpower alone has a ~5% success rate at 1 year. Adding medication (NRT, "
-         "varenicline, or bupropion) nearly <b>triples</b> your chance of quitting successfully. "
-         "Combining medication + counseling raises 1-year success to ~25%. Ask your team today."),
-        ("3. Tell Everyone on Your Care Team",
+        ("1. Set a Quit Date",
+         "Pick a date and tell your care team. If treatment has already started, it is still "
+         "helpful to stop now. Your care team can help you make a plan."),
+        ("2. Tell Everyone on Your Care Team",
          "Your radiation oncologist, nurse, and social worker all have resources to help. "
          "We check in at every visit. There is zero judgment \u2014 only support."),
-        ("4. Plan for Cravings \u2014 They Pass in 3\u20135 Minutes",
-         "Cravings feel overwhelming but are physiologically brief. Have a plan: "
-         "the 4 D\u2019s \u2014 <b>Delay, Deep-breathe, Drink water, Do something else.</b> "
-         "Keep fast-acting NRT (gum or lozenge) within reach for breakthrough urges."),
     ]
     for title, txt in rules:
         story.append(Paragraph(title, ST["golden_rule"]))
@@ -410,107 +418,19 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── MEDICATION OPTIONS ───────────────────────────────────
     story.append(section("Medications That Help You Quit"))
-    story.append(body("Multiple FDA-approved medications are safe and effective for cancer patients. "
-                      "Your care team will help you choose the right option. "
-                      "<b>Using medication is not weakness \u2014 it is smart medicine.</b>"))
+    story.append(body("Quit medicines can lower cravings. The best choice and schedule depend on your "
+                      "health, cancer treatment, other medicines, and past quit attempts. Ask your care "
+                      "team which medicine is safe for you and how to use it. Ask your care team before "
+                      "starting, stopping, or changing any quit medicine. Tell them if you have kidney "
+                      "disease, seizures, a brain tumor, an eating disorder, mood changes, take tamoxifen, "
+                      "or are stopping alcohol or sedatives. Your care team can also tell you who will "
+                      "prescribe the medicine."))
     story.append(spacer(4))
 
-    story.append(sub("Option 1: Nicotine Replacement Therapy (NRT)"))
-    story.append(body("NRT provides controlled nicotine without the 7,000+ chemicals in cigarettes. "
-                      "Available over-the-counter (patches, gum, lozenges) or by prescription (inhaler, nasal spray)."))
-    story.append(spacer(4))
-
-    nrt_data = [
-        ["Nicotine Patch",   "21 mg, 14 mg, or 7 mg daily",
-         ">10 cig/day \u2192 start 21 mg\n\u226410 cig/day \u2192 start 14 mg\nStep down every 2\u20134 weeks",
-         "Steady nicotine all day. Apply to clean, dry, hairless skin. Rotate sites daily.", "OTC"],
-        ["Nicotine Gum",     "2 mg or 4 mg pieces",
-         "First cig >30 min after waking \u2192 2 mg\nFirst cig <30 min after waking \u2192 4 mg\n8\u201312 pieces/day",
-         "Chew slowly until peppery taste, then \u201cpark\u201d between cheek and gum. Repeat. Do NOT chew like regular gum.", "OTC"],
-        ["Nicotine Lozenge",  "2 mg or 4 mg",
-         "Same selection rule as gum\nUse every 1\u20132 hours",
-         "Let dissolve slowly (20\u201330 min). Do not chew or swallow whole. Discreet and easy to use.", "OTC"],
-        ["Nicotine Inhaler",  "10 mg cartridge",
-         "6\u201316 cartridges/day",
-         "Mimics hand-to-mouth habit. Absorbed through mouth lining, not lungs.", "Rx"],
-        ["Nicotine Nasal Spray", "0.5 mg/spray",
-         "1\u20132 sprays per nostril, up to 5x/hour",
-         "Fastest-acting NRT. Best for heavy smokers with strong cravings.", "Rx"],
-    ]
-    story.append(table_simple(
-        ["Form", "Dose", "How to Use", "Notes", "Rx?"],
-        nrt_data,
-        col_widths=[1.0*inch, 1.0*inch, 1.6*inch, 2.0*inch, 0.5*inch],
-    ))
-    story.append(spacer(6))
-
-    story.append(callout("<b>Pro tip \u2014 Combination NRT:</b> Using a patch (steady baseline) PLUS "
-                          "a fast-acting form (gum or lozenge for breakthrough cravings) is ~25% more "
-                          "effective than either alone. Ask your team about starting both."))
-    story.append(spacer(6))
-
-    story.append(sub("Option 2: Varenicline (Chantix)"))
-    story.append(body("Varenicline is a <b>prescription medication</b> that works differently from NRT. "
-                      "It partially activates the same brain receptors that nicotine does, "
-                      "reducing cravings AND making smoking less satisfying if you do slip."))
-    story.append(spacer(4))
-    story.append(bold("Dosing schedule:"))
-    story.append(bullet("<b>Days 1\u20133:</b> 0.5 mg once daily"))
-    story.append(bullet("<b>Days 4\u20137:</b> 0.5 mg twice daily"))
-    story.append(bullet("<b>Day 8 onward:</b> 1 mg twice daily"))
-    story.append(bullet("<b>Duration:</b> 12 weeks standard; can extend to 24 weeks for relapse prevention"))
-    story.append(bullet("<b>Start 1\u20132 weeks BEFORE your quit date</b>"))
-    story.append(spacer(4))
-    story.append(body("<b>Efficacy:</b> ~35% quit rate at 12 weeks in cancer patients \u2014 "
-                      "the highest of any single medication."))
-    story.append(body("<b>Common side effects:</b> Nausea (take with food and full glass of water), "
-                      "vivid dreams, insomnia, headache."))
-    story.append(spacer(6))
-
-    story.append(sub("Option 3: Bupropion (Wellbutrin SR / Zyban)"))
-    story.append(body("Bupropion is an <b>antidepressant that also reduces nicotine cravings.</b> "
-                      "Good option if you also have depression or anxiety, or if you want a non-nicotine medication."))
-    story.append(spacer(4))
-    story.append(bold("Dosing schedule:"))
-    story.append(bullet("<b>Days 1\u20133:</b> 150 mg once daily"))
-    story.append(bullet("<b>Day 4 onward:</b> 150 mg twice daily (at least 8 hours apart)"))
-    story.append(bullet("<b>Duration:</b> 7\u201312 weeks"))
-    story.append(bullet("<b>Start 1\u20132 weeks BEFORE your quit date</b>"))
-    story.append(spacer(4))
-    story.append(body("<b>Efficacy:</b> ~25% quit rate. Doubles success compared to willpower alone."))
-    story.append(body("<b>Important:</b> Do NOT use if you have a history of seizures, eating disorders, "
-                      "or are abruptly stopping alcohol or benzodiazepines."))
-
-    story.append(sub("On the Horizon: Cytisinicline"))
-    story.append(body("Cytisinicline is a <b>plant-derived medication</b> currently under FDA review "
-                      "(decision expected mid-2026). If approved, it would be the <b>first new smoking cessation "
-                      "drug in over 20 years.</b> It works similarly to varenicline \u2014 a partial nicotinic "
-                      "receptor agonist that reduces cravings and makes smoking less rewarding."))
-    story.append(spacer(4))
-    story.append(body("In the ORCA-3 Phase 3 trial (JAMA Internal Medicine, 2025): a 12-week course achieved "
-                      "a <b>30.3% quit rate</b> vs 9.4% placebo, with 20.5% continuous abstinence at 24 weeks. "
-                      "Well tolerated with no treatment-related serious adverse events."))
-    story.append(spacer(4))
-    story.append(callout("<b>Ask your care team</b> whether cytisinicline is available yet. "
-                          "It may provide a new option, especially if other medications haven\u2019t worked for you."))
+    story.append(body("New quit-smoking medicines are being studied. Ask your care team "
+                      "about FDA-approved quit treatments."))
 
     # ── MEDICATION COMPARISON ────────────────────────────────
-    story.append(spacer(10))
-    story.append(sub("Quick Comparison"))
-    med_compare = [
-        ["Willpower alone",          "~5%",  "Free",          "\u2014"],
-        ["NRT (single form)",        "~20%", "$25\u201340/mo OTC", "Patch OR gum OR lozenge"],
-        ["Combination NRT",          "~25%", "$40\u201365/mo",    "Patch + gum/lozenge (most effective NRT)"],
-        ["Varenicline (Chantix)",    "~35%", "Rx \u2014 insurance", "Highest single-agent quit rate"],
-        ["Bupropion (Wellbutrin)",   "~25%", "Rx \u2014 insurance", "Also helps mood/depression"],
-        ["Cytisinicline (pending)",  "~30%", "TBD (FDA mid-2026)", "Plant-derived; well tolerated"],
-        ["Medication + Counseling",  "~25\u201335%", "Varies",  "THE recommended approach (NCCN)"],
-    ]
-    story.append(table_simple(
-        ["Approach", "1-Year Quit Rate", "Cost", "Notes"],
-        med_compare,
-        col_widths=[1.6*inch, 1.1*inch, 1.2*inch, 2.3*inch],
-    ))
 
     # ── BEHAVIORAL STRATEGIES ────────────────────────────────
     story.append(section("Behavioral Strategies That Work"))
@@ -530,9 +450,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("The 4 D\u2019s \u2014 When a Craving Hits"))
-    story.append(body("Cravings are intense but <b>short-lived (3\u20135 minutes).</b> "
-                      "Ride them out with:"))
-    story.append(numbered(1, "<b>Delay:</b> Wait it out. Set a timer for 5 minutes. Most cravings will pass."))
+    story.append(body("Cravings rise and fade, may last longer than a few minutes, and can return. "
+                      "Try the 4 D\u2019s while the craving passes:"))
+    story.append(numbered(1, "<b>Delay:</b> Wait it out. Set a timer for 5 minutes. If the craving is still strong, start another 5 minutes."))
     story.append(numbered(2, "<b>Deep-breathe:</b> Slow, deep breaths. Inhale for 4 counts, "
                              "hold for 4, exhale for 6. Repeat 5 times."))
     story.append(numbered(3, "<b>Drink water:</b> Sip cold water slowly. Occupies your mouth and hands."))
@@ -554,7 +474,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "A slip (one or a few cigarettes) is NOT the same as a relapse (going back to regular smoking). "
                       "Here\u2019s what to do:"))
     story.append(spacer(4))
-    story.append(numbered(1, "<b>Don\u2019t catastrophize.</b> One cigarette does not erase your progress. "
+    story.append(numbered(1, "<b>Don\u2019t panic.</b> One cigarette does not erase your progress. "
                              "Get right back to not smoking."))
     story.append(numbered(2, "<b>Learn from it.</b> What triggered the slip? Stress? Social pressure? "
                              "Alcohol? Identify it and plan for next time."))
@@ -562,8 +482,6 @@ def build_guide(output_path: str, cfg: dict | None = None):
                              "or change strategy. No judgment."))
     story.append(numbered(4, "<b>Reset your quit date</b> if needed. Pick a new date, recommit, and try again."))
     story.append(spacer(6))
-    story.append(callout("<b>KEY MESSAGE:</b> The average smoker tries 8\u201311 times before quitting permanently. "
-                          "Each attempt teaches you something. Persistence wins."))
 
     # ── E-CIGARETTES SECTION ─────────────────────────────────
     story.append(section("A Note on E-Cigarettes and Vaping"))
@@ -571,16 +489,17 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "Here is what the evidence says for cancer patients:"))
     story.append(spacer(4))
     story.append(bullet("<b>E-cigarettes are NOT FDA-approved for smoking cessation.</b>"))
-    story.append(bullet("The American Cancer Society and International Association for the Study of Lung Cancer "
-                        "<b>advise against</b> recommending e-cigarettes for cancer patients."))
+    story.append(body("FDA-approved quit medicines and counseling are the first choice. Nicotine "
+                      "e-cigarettes may help some adults stop smoking, but no e-cigarette is FDA approved "
+                      "as a quit medicine, and long-term risks during cancer treatment are unclear. Do not "
+                      "plan to smoke and vape together. If you have switched completely to vaping, do not "
+                      "return to cigarettes. Ask your care team for help making a plan to stop smoking and, "
+                      "later, vaping."))
     story.append(bullet("E-cigarette aerosol still contains nicotine, ultrafine particles, volatile organic compounds, "
                         "and potentially cancer-causing chemicals."))
-    story.append(bullet("The long-term health effects of vaping are <b>still unknown.</b>"))
     story.append(bullet("FDA-approved NRT (patches, gum, lozenges) delivers nicotine <b>without</b> the harmful "
                         "chemicals found in e-cigarette vapor."))
     story.append(spacer(4))
-    story.append(callout("<b>Our recommendation:</b> Use FDA-approved medications (NRT, varenicline, "
-                          "or bupropion) rather than e-cigarettes. They are proven, regulated, and safer."))
 
     # ── SPECIFIC RT CONSIDERATIONS ───────────────────────────
     story.append(section("Smoking and Your Specific Treatment"))
@@ -595,34 +514,19 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("If You Are Also Receiving Immunotherapy"))
-    story.append(body("If you are receiving immunotherapy (durvalumab, pembrolizumab, nivolumab), "
-                      "here is an important nuance: patients who <i>used to smoke</i> but quit often respond "
-                      "<b>better</b> to immunotherapy than never-smokers (because past smoking creates changes "
-                      "in the tumor that immunotherapy can target). However, <b>continuing to smoke actively "
-                      "suppresses your immune system</b> and undermines this advantage:"))
-    story.append(bullet("Smoking dysregulates your immune system"))
-    story.append(bullet("Increases immunosuppressive regulatory T cells"))
-    story.append(bullet("Decreases natural killer (NK) cell function"))
-    story.append(bullet("May increase PD-L1 expression on tumor cells"))
+    story.append(body("Smoking does not improve immunotherapy. How well treatment works depends on your "
+                      "cancer and treatment. Quitting improves your outcomes on immunotherapy."))
     story.append(spacer(4))
-    story.append(body("<b>The takeaway:</b> Your smoking history may actually help immunotherapy work \u2014 "
-                      "but <b>only if you stop now.</b> Current smokers have worse immunotherapy outcomes "
-                      "than former smokers. Quitting converts a risk factor into a potential advantage."))
-
-    story.append(sub("Second Primary Cancer Risk"))
-    story.append(body("Patients who have received radiation AND continue smoking have a "
-                      "<b>79% higher risk of developing a second cancer</b> compared to non-irradiated "
-                      "non-smokers. The combination of radiation-induced DNA changes and ongoing tobacco "
-                      "carcinogen exposure is particularly dangerous. Quitting eliminates the additive "
-                      "tobacco component of this risk."))
 
     # ── FREE RESOURCES ───────────────────────────────────────
     story.append(section("Free Resources to Help You Quit"))
     story.append(body("You do not have to do this alone. These resources are <b>free</b> and available right now."))
     story.append(spacer(4))
-    story.append(callout("<b>Why digital tools matter:</b> A 2025 analysis of 152 clinical trials (Nature Human Behaviour) "
-                          "found that personalized text and app-based quit programs improve cessation rates by "
-                          "<b>63\u201393%</b> compared to standard care. They work \u2014 especially for middle-aged adults."))
+    story.append(callout("Support works best when it continues over time. In a 2026 cancer study, about "
+                          "28 out of 100 patients stopped using tobacco with ongoing virtual counseling and "
+                          "nicotine-replacement treatment, compared with about 15 out of 100 patients who "
+                          "received a quitline referral alone. Ask your care team to connect you with a quit "
+                          "coach, help you choose medicine, and check on your progress during treatment."))
     story.append(spacer(4))
 
     resources_data = [
@@ -632,7 +536,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
         ["Smokefree.gov",
          "NIH program with web tools, quit plans, and progress tracking."],
         ["SmokefreeTXT",
-         "Free 8-week text program from NIH. Personalized messages timed around "
+         "Free 6\u20138 week text program from NIH. Personalized messages timed around "
          "your quit date: prep tips, craving strategies, milestone celebrations. "
          "Text QUIT to 47848 to enroll."],
         ["quitSTART app",
@@ -656,110 +560,92 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── RED FLAGS ────────────────────────────────────────────
     story.append(PageBreak())
-    story.append(section("When to Call Your Care Team"))
-    story.append(bold("Contact us if you experience any of the following:"))
-    story.append(spacer(4))
-
-    red_flags = [
-        ["Severe withdrawal symptoms",      "Anxiety, irritability, insomnia, depression interfering with daily life"],
-        ["Side effects from quit meds",      "Severe nausea, mood changes, skin reactions from patches, seizure-like symptoms"],
-        ["Relapse to regular smoking",       "We can adjust your plan \u2014 no judgment, just support"],
-        ["Depression or hopelessness",        "Quitting can unmask or worsen depression \u2014 we have treatments"],
-        ["Weight gain concerns",             "Some weight gain is normal; we can help manage it"],
-    ]
-    rf_table = Table(
-        [[Paragraph("Concern", ST["red_flag_header"]),
-          Paragraph("Details", ST["red_flag_header"])]] +
-        [[Paragraph(s, ST["table_cell_bold"]), Paragraph(w, ST["table_cell"])]
-         for s, w in red_flags],
-        colWidths=[2.3*inch, 4.4*inch],
-        repeatRows=1,
-    )
-    rf_table.setStyle(TableStyle([
-        ("BACKGROUND",  (0, 0), (-1, 0), RED_ALERT),
-        ("TEXTCOLOR",   (0, 0), (-1, 0), WHITE),
-        ("GRID",        (0, 0), (-1, -1), 0.5, HexColor("#CCCCCC")),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [HexColor("#FDF2F2"), WHITE]),
-        ("VALIGN",      (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING",(0, 0), (-1, -1), 8),
-        ("TOPPADDING",  (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING",(0, 0),(-1, -1), 6),
-    ]))
-    story.append(rf_table)
-
-    # ── RECOMMENDED PRODUCTS ─────────────────────────────────
-    story.append(spacer(12))
-    story.append(section("Recommended Products"))
-    story.append(body("Below are commonly recommended products. These are suggestions, not endorsements \u2014 "
-                      "equivalent brands work fine."))
-    story.append(spacer(4))
-
-    products = [
-        ["NRT",           "Nicotine patches (NicoDerm CQ, 14-ct)",   "~$30"],
-        ["NRT",           "Nicotine gum (Nicorette, 100-ct)",        "~$35"],
-        ["NRT",           "Nicotine lozenges (Nicorette Mini, 81-ct)", "~$35"],
-        ["Oral Subs",     "Sugar-free gum (Trident, bulk)",          "~$8"],
-        ["Oral Subs",     "Sugar-free hard candies",                 "~$6"],
-        ["Oral Subs",     "Sunflower seeds (in-shell)",              "~$5"],
-        ["Stress Relief", "Stress ball / fidget toy",                "~$5"],
-        ["Stress Relief", "Deep-breathing app (free)",               "$0"],
-        ["Tracking",      "quitSTART app (NIH, free)",              "$0"],
-        ["Tracking",      "SmokefreeTXT (text QUIT to 47848)",      "$0"],
-    ]
-    prod_table = Table(
-        [[Paragraph("Category", ST["table_header"]),
-          Paragraph("Product", ST["table_header"]),
-          Paragraph("Est. Cost", ST["table_header"])]] +
-        [[Paragraph(cat, ST["table_cell_bold"]),
-          Paragraph(prod, ST["table_cell"]),
-          Paragraph(cost, ST["table_cell"])]
-         for cat, prod, cost in products],
-        colWidths=[1.1*inch, 3.2*inch, 1.0*inch],
-        repeatRows=1,
-    )
-    prod_table.setStyle(TableStyle([
-        ("BACKGROUND",  (0, 0), (-1, 0), TEAL),
-        ("TEXTCOLOR",   (0, 0), (-1, 0), WHITE),
-        ("GRID",        (0, 0), (-1, -1), 0.5, HexColor("#CCCCCC")),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, TEAL_LIGHT]),
-        ("VALIGN",      (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING",(0, 0), (-1, -1), 8),
-        ("TOPPADDING",  (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING",(0, 0),(-1, -1), 5),
-    ]))
-    story.append(prod_table)
+    story.append(section("Urgent Help and Same-Day Calls"))
+    phone_text = esc(cfg["phone"]) if cfg.get("phone") else "___________________________"
+    story.append(body(f"<b>Radiation oncology phone:</b> {phone_text}. "
+                      "<b>Call 911</b> now for a seizure, severe trouble breathing, chest pain, fainting, "
+                      "or swelling of the face, mouth, or throat. <b>Call or text 988</b> if you may hurt "
+                      "yourself or cannot stay safe (call 911 for immediate danger). <b>Go to the ER now</b> "
+                      "for a fever of 100.4\u00b0F (38.0\u00b0C) or higher if you are on chemotherapy with possible "
+                      "low white blood cells or shaking chills. <b>Call your care team the same day</b> for "
+                      "severe mood changes, repeated vomiting, a severe rash, troubling quit-medicine side effects, "
+                      "a fever of 100.4\u00b0F (38.0\u00b0C) or higher (if not on chemotherapy and stable), or a return to regular smoking."))
     story.append(spacer(6))
-    story.append(callout("Prescriptions (varenicline, bupropion, nicotine inhaler/spray) "
-                          "will be sent to your pharmacy by your care team."))
+    rf_rows = [
+        ["Seizure, severe trouble breathing, chest pain, fainting, or swelling of the face, mouth, or throat",
+         "Life-threatening allergic, heart, lung, or neurologic emergency",
+         "Call 911"],
+        ["Thoughts of self-harm or feeling unable to stay safe",
+         "Needs immediate crisis support",
+         "Call 911 for immediate danger; call or text 988"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher while on chemotherapy (possible low white blood cells) or with shaking chills",
+         "Possible serious infection (febrile neutropenia); tell ER team you are on chemotherapy",
+         "Go to ER now"],
+        ["Severe mood changes, agitation, or unusual behavior on quit medicine",
+         "Quit medicine may need to be stopped or changed safely",
+         "Call clinic same day"],
+        ["Repeated vomiting, severe rash, troubling medicine side effects, fever of 100.4\u00b0F (38.0\u00b0C) or higher (stable, not on chemo), or return to regular smoking",
+         "Your team can adjust medications and support your quit plan",
+         "Call clinic same day"],
+    ]
+    story.append(table_red_flag(
+        ["Symptom / Situation", "Why It Matters", "Action"],
+        rf_rows,
+        col_widths=[2.35*inch, 2.65*inch, 1.70*inch],
+    ))
+
+    # ── PAYING FOR QUIT SUPPORT ──────────────────────────────
+    story.append(spacer(12))
+    story.append(section("Paying for Quit Support"))
+    story.append(body("Costs and coverage change. Ask your care team, pharmacist, insurer, or quitline "
+                      "about lower-cost options and any free medicine programs. Choose the product your "
+                      "care team recommends; a brand name is usually not required."))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    header_parts = [esc(cfg["institution"])] if cfg.get("institution") else []
+    if cfg.get("specialty"):
+        header_parts.append(esc(cfg["specialty"]))
+    if header_parts:
+        story.append(sub(" \u2014 ".join(header_parts)))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
     story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
-    story.append(spacer(10))
-    story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc(cfg['phone'])}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
+    story.append(spacer(4))
+    story.append(bold("Life-threatening emergency: Call 911.  |  Mental health crisis: Call or text 988."))
+    story.append(spacer(16))
 
-    story.append(spacer(30))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    sig_lines = []
+    if cfg.get("doctor_name"):
+        sig_lines.append(f"<b>{esc(cfg['doctor_name'])}</b>")
+    if cfg.get("specialty"):
+        sig_lines.append(esc(cfg["specialty"]))
+    _loc_parts = [esc(cfg["institution"])] if cfg.get("institution") else []
+    if cfg.get("locations"):
+        _loc_parts.append(esc(cfg["locations"]))
+    if _loc_parts:
+        sig_lines.append(" \u2014 ".join(_loc_parts))
+    sig_lines.append(f"Document Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}")
+    story.append(Paragraph("<br/>".join(sig_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("smoking-cessation")))
 
     # ── BUILD ────────────────────────────────────────────────
     doc = SimpleDocTemplate(

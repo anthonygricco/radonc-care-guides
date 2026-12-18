@@ -8,17 +8,23 @@ from __future__ import annotations
 
 import sys
 import os
-from datetime import datetime
+from xml.sax.saxutils import escape as xml_escape
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
-from reportlab.lib.colors import HexColor, white, black
+from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
+    PageBreak, HRFlowable
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
+
+
+def esc(val) -> str:
+    return xml_escape(str(val or ""))
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor('#1B2A4A')
@@ -44,11 +50,11 @@ DEFAULTS = dict(
     specialty     = 'Radiation Oncology',
     institution   = 'Main Line Health',
     locations     = 'Lankenau Medical Center & Riddle Hospital',
-    phone         = '1.866.CALL.MLH (1.866.225.5654)',
+    phone         = 'Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)',
     address_1     = '100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096',
     address_2     = '1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063',
-    version       = '1.1',
-    version_date  = 'March 2026',
+    version       = '1.4',
+    version_date  = 'December 2026',
     patient_name  = '',          # blank = generic guide
 )
 
@@ -247,31 +253,37 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph('Supportive Care Guide', ST['cover_sub']))
     story.append(spacer(30))
 
-    if cfg['patient_name']:
-        patient = cfg['patient_name']
+    if cfg.get('patient_name'):
+        patient = esc(cfg['patient_name'])
         story.append(Paragraph(f'Prepared for: <b>{patient}</b>',
                                 ST['cover_author']))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg['doctor_name'], ST['cover_author']))
-    story.append(Paragraph(cfg['specialty'], ST['cover_author']))
-    inst = cfg['institution']
-    locs = cfg.get('locations', '')
-    story.append(Paragraph(f'{inst}' + (f' \u2014 {locs}' if locs else ''), ST['cover_author']))
+    if cfg.get('doctor_name'):
+        story.append(Paragraph(esc(cfg['doctor_name']), ST['cover_author']))
+    if cfg.get('specialty'):
+        story.append(Paragraph(esc(cfg['specialty']), ST['cover_author']))
+    inst = esc(cfg.get('institution', ''))
+    locs = esc(cfg.get('locations', ''))
+    if inst or locs:
+        inst_line = f'{inst} \u2014 {locs}' if (inst and locs) else (inst or locs)
+        story.append(Paragraph(inst_line, ST['cover_author']))
     story.append(spacer(40))
-    version = cfg['version']
-    version_date = cfg['version_date']
+    version = esc(cfg['version'])
+    version_date = esc(cfg['version_date'])
     story.append(Paragraph(f'Version {version}  |  {version_date}', ST['cover_author']))
-    story.append(Paragraph('Evidence-based protocols from NCCN guidelines, ASTRO, '
-                            'and esophageal cancer clinical trials',
+    story.append(Paragraph('Patient guidance informed by NCCN, ASTRO, '
+                            'and published esophageal cancer studies',
                             ParagraphStyle('ev', parent=ST['cover_author'], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── WELCOME ─────────────────────────────────────────────
     story.append(section('Welcome to Your Treatment'))
-    opening = ('You are about to start a challenging but survivable journey. '
-               'Esophageal cancer radiotherapy lasts 5\u20136 weeks and combines <b>concurrent chemotherapy</b> '
-               'with radiation. The most common side effect is <b>dysphagia</b> (difficulty swallowing) '
+    opening = ('This treatment can be demanding. This guide explains how to manage symptoms and when to call for help. '
+               'Treatment plans differ. Some people receive radiation with chemotherapy, some receive radiation alone, '
+               'and some receive a shorter course to relieve symptoms. Some people with esophageal or GEJ adenocarcinoma '
+               'receive chemotherapy before and after surgery without radiation. Your care team will explain your plan. '
+               'The most common side effect is <b>dysphagia</b> (difficulty swallowing) '
                'caused by radiation-induced swelling and pain in your esophagus.')
     story.append(body(opening))
     story.append(body('This guide contains evidence-based protocols we use to keep you eating, drinking, '
@@ -283,8 +295,8 @@ def build_guide(output_path: str, cfg: dict | None = None):
     timeline_data = [
         ['The Setup',    '1\u20132',         'Minimal symptoms. Start all preventive routines NOW.'],
         ['The Ramp Up',  '3\u20134',         'Throat soreness begins. Swallowing becomes harder.'],
-        ['The Peak',     '5\u20136',         'Pain and dysphagia are strongest. Tube feeding may be needed.'],
-        ['The Recovery', '2\u20138 post-RT', 'Swallowing gradually improves. Can take weeks to months.'],
+        ['The Peak',     '4\u20136',         'Pain and dysphagia are strongest. Tube feeding may be needed.'],
+        ['The Recovery', '2\u20136 weeks\npost-RT', 'Swallowing gradually improves over 2\u20136 weeks. Full recovery can take months.'],
     ]
     story.append(table_simple(
         ['Phase', 'Weeks', 'What to Expect'],
@@ -298,17 +310,18 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     rules = [
         ('1. Swallowing is Everything',
-         'Food must get down. If it won\u2019t, modify the texture. If soft foods don\u2019t work, '
-         'use liquid protein shakes. If you can\u2019t swallow shakes, use your feeding tube. '
-         'The goal is <b>nutrition</b> \u2014 by whatever means necessary.'),
+         'Your care team will help you find the safest way to meet your nutrition needs. '
+         'Call early if eating, drinking, or tube feeding is getting harder.'),
         ('2. Protein is Repair',
          'You need 1.2\u20131.5 grams of protein per kilogram of body weight daily to repair radiation damage. '
-         'Protein shakes, eggs, Greek yogurt, and fish are your medicine right now.'),
-        ('3. Hydrate or Be Hospitalized',
-         'Dysphagia plus chemotherapy dehydration is the #1 reason esophageal cancer patients end up in the ER. '
-         'Drink 8\u201312 cups of fluid minimum. If on cisplatin, aim for 3 liters daily.'),
+         'Protein shakes, eggs, Greek yogurt, and fish are your medicine right now. '
+         'Your dietitian sets your exact target.'),
+        ('3. Prevent Dehydration',
+         'Difficulty swallowing combined with chemotherapy can quickly lead to dehydration and hospital visits. '
+         'Your fluid goal is personal \u2014 ask your care team how much fluid to drink or put through your '
+         'tube each day, and respect any fluid limits for heart disease, kidney disease, or low sodium.'),
         ('4. Report Weight Loss Early',
-         'Weigh yourself weekly. <b>Losing 5+ pounds in one week</b> means call us immediately. '
+         'Weigh yourself weekly. <b>If you are losing weight quickly or cannot eat, call us now.</b> '
          'Small interventions early prevent malnutrition and hospital stays.'),
     ]
     for title, txt in rules:
@@ -316,7 +329,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
         story.append(Paragraph(txt, ST['golden_body']))
 
     # ── SECTION 1: SWALLOWING & DYSPHAGIA ────────────────────
-    story.append(section('Section 1 \u2014 Swallowing & Esophagitis (THE KEY SECTION)'))
+    story.append(section('Section 1 \u2014 Swallowing &amp; Esophagitis (THE KEY SECTION)'))
     story.append(callout('Dysphagia (difficulty swallowing) is the dominant side effect of esophageal '
                           'radiotherapy and peaks at weeks 4\u20136. Understanding progression and the '
                           'texture ladder is critical to staying nourished.'))
@@ -343,13 +356,13 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(6))
 
     story.append(sub('The Texture Ladder: Your Eating Guide'))
-    story.append(body('As swallowing gets harder, move down this ladder. Your goal is to stay as high as possible, '
-                      'but drop down when pain forces you to.'))
+    story.append(body('Choose foods and drinks based on comfort and your swallowing plan, not the treatment week. '
+                      'Call if food sticks more, liquids come back up, or you cough or choke while eating or drinking.'))
     texture_data = [
         ['Normal foods', 'Weeks 1\u20132',    'Most regular foods. Be careful with dry/crunchy items.'],
         ['Soft foods',   'Weeks 2\u20134',    'Mashed potatoes, scrambled eggs, yogurt, pudding, '
                                              'oatmeal, soft pasta, canned fruit.'],
-        ['Puree/thick liquids', 'Weeks 4\u20136', 'Blended soups, smoothies, applesauce, '
+        ['Pureed foods or smooth liquids', 'Weeks 4\u20136', 'Blended soups, smoothies, applesauce, '
                                                  'hummus, mashed banana, pudding.'],
         ['Liquids only', 'Peak RT',           'Protein shakes (Boost VHC), broth, juice, water. '
                                              'Often paired with feeding tube.'],
@@ -373,13 +386,14 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub('Swallowing Tricks (High-Yield)'))
     story.append(bullet('<b>Take small bites.</b> Dime-sized amounts. Chew thoroughly (20+ chews).'))
-    story.append(bullet('<b>Sip water between bites.</b> Keeps the path slippery.'))
+    story.append(bullet('Do not use a chin-tuck or wash bites down with water unless your swallowing specialist '
+                        'or care team says it is safe for you. Call now if you cough, choke, or develop a wet or '
+                        'gurgly voice while eating or drinking.'))
     story.append(bullet('<b>Use sauces and gravies.</b> Coat every bite. Dry proteins are enemies.'))
     story.append(bullet('<b>Eat sitting upright.</b> Gravity helps food go down.'))
-    story.append(bullet('<b>Tilt your chin down while swallowing.</b> Protects your airway.'))
     story.append(bullet('<b>Eat during your best time of day.</b> Often the morning. Don\u2019t force evening meals '
                         'if pain is peak.'))
-    story.append(bullet('<b>Pain medications should be timed.</b> Take them 15\u201330 minutes before meals.'))
+    story.append(bullet('<b>Pain medicines may need to be timed around meals.</b> Ask your care team when to take them.'))
 
     # ── SECTION 2: PAIN MANAGEMENT ──────────────────────────
     story.append(section('Section 2 \u2014 Pain Management for Swallowing'))
@@ -389,13 +403,17 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(sub('The Pain Ladder'))
     pain_data = [
         ['Mild\n(Weeks 1\u20132)',  'Throat soreness\nNo pain with swallowing yet',
-         'Tylenol 500\u20131000 mg every 6 hours, scheduled (not as needed).'],
+         'Pain medicines must be chosen for you. Ask your care team which medicine to use, how much to take, '
+         'and when to take it. Tell them about liver disease, alcohol use, low body weight, and every cold, sleep, '
+         'or prescription medicine you take.'],
         ['Moderate\n(Weeks 3\u20135)', 'Pain with swallowing\nLimits food intake',
-         'Magic Mouthwash (swish before meals). Gabapentin at bedtime. '
-         'Consider topical pain patches.'],
+         'Pain medicines must be chosen for you. Ask your care team which medicine to use, how much to take, '
+         'and when to take it. Tell them about liver disease, alcohol use, low body weight, and every cold, sleep, '
+         'or prescription medicine you take.'],
         ['Severe\n(Weeks 5\u20137)',  'Cannot swallow solids\nPain even with liquids\nHigh aspiration risk',
-         'Opioid pain meds (liquid forms available). Fentanyl patch for continuous control. '
-         'Call us \u2014 do not suffer.'],
+         'Severe pain or trouble drinking: Call your care team the same day. Fentanyl patches are not a first '
+         'pain medicine and can be dangerous for people whose bodies are not already used to opioids. Ask your '
+         'care team which pain medicine is safe for you.'],
     ]
     story.append(table_simple(
         ['Level', 'Symptoms', 'Treatment'],
@@ -405,88 +423,87 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(bold('Key Pain Management Principles:'))
-    story.append(bullet('<b>Stay ahead of pain.</b> Take medications on a schedule. Chasing pain is harder '
-                        'than preventing it.'))
-    story.append(bullet('<b>Time it around meals.</b> Take pain meds 15\u201330 minutes before eating so you '
-                        'can actually get food down.'))
+    story.append(bullet('Pain medicines must be chosen for you. Ask your care team which medicine to use, how much '
+                        'to take, and when to take it. Tell them about liver disease, alcohol use, low body weight, '
+                        'and every cold, sleep, or prescription medicine you take.'))
     story.append(bullet('<b>Report pain honestly.</b> We adjust your regimen at every visit.'))
 
-    story.append(sub('The \u201cPoor Man\u2019s Magic Mouthwash\u201d for Esophageal Pain'))
-    story.append(body('If you cannot get a compounded Magic Mouthwash, this simple recipe works:'))
-    story.append(bold('Recipe (equal parts):'))
-    story.append(bullet('<b>Viscous Lidocaine 2%</b> (prescription) \u2014 numbs throat and esophagus'))
-    story.append(bullet('<b>Mylanta or Maalox</b> (over-the-counter) \u2014 coats and soothes'))
-    story.append(spacer(2))
-    story.append(body('<b>How to use:</b> Mix equal amounts (e.g., 5 mL each). Swish for 1\u20132 minutes '
-                      'to coat the sore areas. <b>For esophageal patients, it is OK to swallow</b> (unlike H&N). '
-                      'Use 15\u201330 minutes before meals, up to 4\u20136 times daily.'))
+    story.append(sub('Numbing and Coating Medicines for Esophageal Pain'))
+    story.append(body('<b>Prescribed numbing or coating medicines:</b> These medicines may make swallowing less '
+                      'safe and can cause serious side effects if too much is used. Ask your care team exactly how '
+                      'to use them, whether to swallow or spit, and when it is safe to eat or drink. Do not make or '
+                      'swallow a homemade mouthwash unless your care team gives you the recipe.'))
 
     story.append(sub('Acid Reflux Management (Esophagus-Specific)'))
     story.append(body('Radiation causes reflux in many patients. Acid on damaged tissue = severe pain.'))
-    story.append(bullet('<b>PPI (Omeprazole or Pantoprazole):</b> Take daily, not just when symptomatic.'))
+    story.append(bullet('An acid blocker may help some people, but chest or swallowing pain can have other causes. '
+                        'Ask your care team whether an acid blocker is right for you and how to take it.'))
     story.append(bullet('<b>Eat upright, sit for 30+ minutes after meals.</b> Gravity helps.'))
     story.append(bullet('<b>No eating within 3 hours of bedtime.</b>'))
     story.append(bullet('<b>Elevate head of bed 30\u00b0.</b> Use a wedge pillow or bed risers.'))
     story.append(bullet('<b>Avoid trigger foods:</b> Chocolate, mint, caffeine, citrus, tomato, fried foods.'))
 
     story.append(sub('Constipation Warning'))
-    story.append(body('If you take opioid pain medications, <b>you will become constipated.</b> '
-                      'Start a stool softener (Colace) and gentle laxative (MiraLAX/Senna) the same day '
-                      'you start opioids. Do not wait until you are already constipated.'))
+    story.append(body('Opioids often cause constipation. Ask your care team for a bowel plan when you start an '
+                      'opioid. Call before taking more medicine if you have strong belly pain, repeated vomiting, '
+                      'swelling, or cannot pass stool or gas.'))
 
     # ── SECTION 3: FEEDING TUBE CARE ────────────────────────
     story.append(section('Section 3 \u2014 Feeding Tube Care (If Applicable)'))
-    story.append(body('Many esophageal cancer patients receive a <b>J-tube</b> (jejunostomy) '
-                      'or <b>G-tube</b> (gastrostomy) before or during treatment. '
-                      'This is <b>NOT a failure</b> \u2014 it\u2019s insurance.'))
-    story.append(callout('<b>Critical:</b> A feeding tube is a <i>supplement</i>, not a replacement for swallowing. '
-                          'You MUST continue to sip water and attempt soft foods, even with a tube, to prevent '
-                          'permanent loss of swallowing function.'))
+    story.append(body('Some patients benefit from a feeding tube (<b>J-tube</b> or <b>G-tube</b>) placed early; '
+                      'we decide together based on your risk, swallowing, and treatment plan. '
+                      'Needing a tube is <b>NOT a failure</b> \u2014 it is a tool to protect your nutrition.'))
+    story.append(callout('Eat or drink only if your care team says it is safe. When it is safe, some swallowing '
+                          'may help maintain function. Some people must temporarily avoid all food and drink because '
+                          'of aspiration risk, blockage, a fistula, surgery, or another problem.'))
 
     story.append(sub('Daily Tube Care'))
     story.append(numbered(1, '<b>Clean the site:</b> Wash around the tube with warm water and mild soap. '
                              'Check for redness, pus, or swelling.'))
-    story.append(numbered(2, '<b>Flush the tube:</b> Flush with 30\u201360 mL of water before and after every feed, '
-                             'and after every medication.'))
-    story.append(numbered(3, '<b>Rotate the bumper:</b> Gently rotate the external bumper 360\u00b0 once daily '
-                             'to prevent the tube from embedding in skin.'))
+    story.append(numbered(2, '<b>Flush the tube:</b> Flush your tube using the exact water amount and schedule '
+                             'your tube-care team gave you (different tube types need different flush volumes).'))
+    story.append(numbered(3, 'Tube care depends on the exact device and how long it has been in place. Do not turn, '
+                             'push, or pull the tube unless your tube team has taught you to do this for your tube. '
+                             'Ask your care team for a written tube plan.'))
     story.append(numbered(4, '<b>Secure the tube:</b> Tape it to your abdomen to prevent pulling.'))
 
     story.append(sub('Feeding Tips'))
     story.append(bullet('Sit upright (at least 30\u00b0) during feeding and for 30\u201360 minutes after.'))
     story.append(bullet('Infuse formula slowly. Rushing causes cramping, nausea, diarrhea.'))
     story.append(bullet('Use only commercial formulas (Jevity, Osmolite, etc.). No blended food through the tube.'))
-    story.append(bullet('<b>Keep swallowing:</b> Sip water several times daily, try soft foods. Tube is a bridge.'))
+    story.append(bullet('<b>Keep swallowing only if your care team says it is safe:</b> Sip water several times daily, try soft foods. Tube is a bridge.'))
 
     story.append(sub('When to Call (Tube Emergencies)'))
-    story.append(bullet('Tube falls out \u2014 <b>COME IN IMMEDIATELY</b> (hole closes within hours)'))
+    story.append(bullet('Tube falls out \u2014 <b>cover the site and call your tube team or go to the ER right away</b> (the opening can begin to close within hours)'))
     story.append(bullet('Redness, pus, or foul odor at the site'))
     story.append(bullet('Persistent nausea, vomiting, or abdominal pain after feeds'))
     story.append(bullet('Tube is clogged and will not flush'))
 
     # ── SECTION 4: NUTRITION & HYDRATION ────────────────────
-    story.append(section('Section 4 \u2014 Nutrition & Hydration (Esophageal-Specific)'))
+    story.append(section('Section 4 \u2014 Nutrition &amp; Hydration (Esophageal-Specific)'))
     story.append(body('Dysphagia makes nutrition a <b>survival issue</b>, not just a health issue. '
                       'You must eat (or drink, or tube-feed) to survive treatment.'))
 
     story.append(sub('Protein Targets (CRITICAL)'))
-    story.append(body('Aim for <b>1.2\u20131.5 grams per kilogram of body weight daily.</b>'))
+    story.append(body('Aim for <b>1.2\u20131.5 grams per kilogram of body weight daily.</b> Your dietitian will set '
+                      'your exact target.'))
     story.append(bullet('Example: 70 kg (154 lbs) person needs 84\u2013105 grams of protein daily.'))
-    story.append(bullet('This is higher than non-cancer patients because of severe dysphagia complications.'))
+    story.append(bullet('This is higher than non-cancer patients because cancer and treatment increase muscle breakdown and healing needs.'))
     story.append(bullet('If you can\u2019t eat, drink protein shakes. If you can\u2019t drink, use the tube.'))
 
     story.append(sub('Calorie Targets'))
-    story.append(body('Aim for <b>30 kcal/kg/day</b> (per ASPEN 2026 cancer nutrition guidelines). For a 70 kg person, that\u2019s approximately '
-                      '1750\u20132100 calories daily. This prevents rapid weight loss and muscle wasting.'))
+    story.append(body('Your dietitian will set your calorie goal. A common starting estimate is about 25\u201330 '
+                      'calories per kilogram each day. For a 70 kg (154 lb) person, that is about 1,750\u20132,100 '
+                      'calories, but your needs may differ.'))
 
     story.append(sub('Weight Tracking (Weekly)'))
     story.append(body('<b>Weigh yourself weekly, same day/time/scale.</b> Write it down. '
-                      'Losing <b>5+ pounds in one week</b> signals malnutrition \u2014 call us immediately. '
+                      'If you are losing weight quickly or cannot eat, call your care team now. '
                       'Small interventions (more shakes, tube feeds, IV fluids) prevent hospital admission. Ask for a dietitian referral at the start of treatment, not just when problems arise.'))
 
     story.append(sub('Best Nutritional Supplements'))
-    story.append(bullet('<b>Boost Very High Calorie (VHC):</b> 530 calories and 22g protein per 8 oz. '
-                        'Best for rapid weight loss prevention. (~$55/27pk)'))
+    story.append(bullet('Nutrition drinks differ in calories, protein, sugar, fiber, allergens, price, and whether '
+                        'they are safe for a feeding tube. Ask your dietitian which product fits your needs and budget.'))
     story.append(bullet('<b>Ensure Max Protein:</b> 30g protein, only 150 calories, 1g sugar. '
                         'Best if weight stable but need protein. (~$28/12pk)'))
     story.append(bullet('<b>Kate Farms (plant-based):</b> 25g protein, high fiber. Alternative if soy-free. '
@@ -494,9 +511,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet('Drink cold or over ice to soothe the throat.'))
 
     story.append(sub('Hydration Goals'))
-    story.append(bullet('<b>Baseline:</b> 8\u201312 cups of water daily. This is your FLOOR.'))
-    story.append(bullet('<b>If on Cisplatin:</b> Aim for 3 liters (100 oz) daily to protect your kidneys.'))
-    story.append(bullet('<b>If dehydrated (dark urine, dizziness):</b> Pedialyte or Gatorade for electrolytes.'))
+    story.append(bullet('Your fluid goal is personal. Ask your care team how much fluid to drink or put through '
+                        'your tube each day. Do not force extra fluid if you have a fluid limit, heart trouble, '
+                        'kidney trouble, or low sodium.'))
+    story.append(bullet('Call your care team if you have dark urine, much less urine, dizziness, or trouble '
+                        'keeping fluids down. Electrolyte drinks (such as Pedialyte) may help mild fluid loss, '
+                        'but do not delay calling if symptoms do not improve.'))
 
     story.append(sub('Meal Prep Strategy (Do This BEFORE Treatment)'))
     story.append(callout('<b>Pro tip:</b> Spend 1\u20132 days before treatment starts batch-cooking and freezing '
@@ -516,16 +536,13 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       'carboplatin/paclitaxel, or FOLFOX). Nausea is common and makes eating even harder.'))
 
     story.append(sub('Anti-Nausea Medications'))
-    story.append(body('<b>Take anti-nausea meds ON SCHEDULE, not just when you feel sick.</b> '
-                      'Prevention is easier than rescue.'))
-    story.append(bullet('Ondansetron (Zofran): Often given on chemo days and the day after.'))
-    story.append(bullet('Dexamethasone (steroid): Helps prevent delayed nausea (days 2\u20135 after chemo).'))
-    story.append(bullet('Aprepitant (Emend): For cisplatin, strong prevention of delayed nausea.'))
+    story.append(body('Nausea plans differ by treatment. Ask your care team for a written plan that shows which '
+                      'medicines prevent nausea, which are rescue medicines, and when to call.'))
 
     story.append(sub('What Helps (Non-Drug)'))
     story.append(bullet('Eat cold or room-temperature foods. Smell can trigger nausea.'))
     story.append(bullet('Small, frequent meals instead of large ones.'))
-    story.append(bullet('Ginger tea or ginger chews.'))
+    story.append(bullet('Ginger tea or ginger chews (check with your care team if you take blood thinners).'))
     story.append(bullet('Avoid strong smells, greasy foods, and foods you ate during chemo.'))
 
     # ── SECTION 6: SKIN CARE ────────────────────────────────
@@ -546,11 +563,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub('Long-Term Sun Protection'))
     story.append(body('Your treated skin will be <b>permanently sun-sensitive.</b> '
-                      'Use SPF 45+ sunscreen on the treated area for life.'))
+                      'Use broad-spectrum SPF 30 or higher sunscreen on the treated area for life.'))
 
     # ── SECTION 7: FATIGUE & EXERCISE ──────────────────────
-    story.append(section('Section 7 \u2014 Fatigue & Exercise'))
-    story.append(body('More than 80% of patients experience fatigue during esophageal radiotherapy. '
+    story.append(section('Section 7 \u2014 Fatigue &amp; Exercise'))
+    story.append(body('Most patients experience fatigue during esophageal radiotherapy. '
                       '<b>This is NOT laziness.</b>'))
 
     story.append(sub('What Helps'))
@@ -571,7 +588,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet('<b>Mental health:</b> If anxiety/depression interferes with daily life, we can prescribe medication.'))
     story.append(bullet('<b>You are not radioactive.</b> It is safe to be close to family, partners, children, and pets.'))
 
-    story.append(sub('For Caregivers & Family'))
+    story.append(sub('For Caregivers &amp; Family'))
     story.append(bullet('<b>Batch-cook and freeze meals before treatment starts.</b>'))
     story.append(bullet('<b>Help with meal prep.</b> Do not pressure eating \u2014 just make food available.'))
     story.append(bullet('<b>Attend appointments when possible.</b> Medical decisions are stressful.'))
@@ -585,47 +602,76 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(sub('Why Nutrition Matters Before Surgery'))
     story.append(bullet('Post-operative complications (infections, poor healing) are much higher in malnourished patients.'))
     story.append(bullet('You want to go into surgery <b>as well-nourished as possible.</b>'))
-    story.append(bullet('The feeding tube placed before chemoRT becomes your lifeline during post-op recovery.'))
+    story.append(bullet('If you have a feeding tube, it can help support nutrition during post-op recovery.'))
 
-    story.append(sub('Timeline & Feeding Tube Weaning'))
+    story.append(sub('Timeline &amp; Feeding Tube Weaning'))
     story.append(bullet('During chemoRT: Tube provides nutrition when swallowing is too painful.'))
     story.append(bullet('After chemoRT: Continue tube feeds while recovering from surgery.'))
-    story.append(bullet('Post-op (weeks 2\u20134): Gradually transition back to oral intake with swallowing therapy.'))
-    story.append(bullet('Long-term: May take 2\u20136 months to fully wean off the tube.'))
+    story.append(bullet('Eating after esophagus surgery is different for each person. Your surgeon and dietitian '
+                        'will decide when oral intake starts and when tube feeds can be reduced. Do not lower tube '
+                        'feeds on your own.'))
 
     story.append(body('Work closely with your surgical and nutritional teams to plan the post-op feeding strategy.'))
 
     # ── IMMUNOTHERAPY NOTE
     story.append(sub("Immunotherapy After Treatment (Nivolumab)"))
-    story.append(body("For some patients who have surgery after chemoRT, your oncologist may recommend "
-                      "<b>nivolumab (Opdivo)</b> as adjuvant immunotherapy. The CheckMate 577 trial showed "
-                      "this can significantly delay cancer recurrence (disease-free survival benefit). "
-                      "If prescribed, your team will monitor for immune-related side effects."))
+    story.append(body("Nivolumab may be offered after preoperative chemotherapy and radiation, complete tumor "
+                      "removal, and a surgical specimen that still contains cancer. It lowers the chance of "
+                      "recurrence for a time, but the latest study did not prove that people lived longer overall. "
+                      "Ask your care team whether this applies to you. <b>Call 911 or seek emergency care right "
+                      "away</b> for trouble breathing, chest pain, fainting, or sudden severe muscle weakness, "
+                      "drooping eyelids, or double vision. <b>Call your care team the same day</b> for new "
+                      "diarrhea, cough, yellow skin or eyes, dark urine, a severe rash, or new confusion."))
 
     # ── RED FLAGS ───────────────────────────────────────────
     story.append(PageBreak())
     story.append(section('Section 10 \u2014 Red Flags: When to Call Us'))
-    story.append(bold('Call us immediately if you experience any of the following:'))
+    story.append(bold('Call 911 right away for trouble breathing, severe chest pain, vomiting or coughing up '
+                      'bright red blood, fainting, or sudden confusion. Go to the ER now if you cannot swallow '
+                      'saliva (drooling), have black/tarry stools, or are on chemotherapy with known or possible '
+                      'low white blood cells (neutropenia) and have a fever of 100.4\u00b0F (38.0\u00b0C) or higher, '
+                      'shaking chills, or feel very ill \u2014 tell them you are on chemotherapy. Call our clinic '
+                      'the same day for the remaining symptoms below. The Action column tells you which.'))
     story.append(spacer(4))
 
     red_flags = [
-        ['Fever over 100.4\u00b0F',             'May indicate infection requiring antibiotics'],
-        ['Cannot swallow ANY liquids',  'EMERGENCY \u2014 come in now. Severe dehydration risk.'],
-        ['Severe chest/esophageal pain', 'Multiple causes, needs immediate evaluation'],
-        ['Coughing up blood',           'Needs immediate evaluation'],
-        ['No urination for 8+ hours',   'Severe dehydration \u2014 may need IV fluids'],
-        ['Vomiting blood or black stools', 'GI bleeding \u2014 EMERGENCY'],
-        ['Weight loss >5 lbs in one week', 'Need immediate nutritional intervention'],
-        ['Feeding tube falls out',      'Come in immediately (hole closes in hours)'],
-        ['New shortness of breath',     'Possible aspiration or radiation pneumonitis'],
-        ['Uncontrolled pain',           'Stronger medications available \u2014 call us'],
+        ['Cannot swallow saliva (drooling), severe choking, or trouble breathing',
+         'Risk of airway compromise, severe blockage, or dehydration',
+         'Call 911 / Go to ER now'],
+        ['Vomiting blood, coughing up blood, or black/tarry stools',
+         'Possible GI or airway bleeding',
+         'Call 911 / Go to ER now'],
+        ['Severe chest or esophageal pain, fainting, or sudden confusion',
+         'Possible heart, blood clot, perforation, or severe dehydration emergency',
+         'Call 911'],
+        ['Fever of 100.4\u00b0F (38.0\u00b0C) or higher',
+         'May indicate serious infection requiring urgent antibiotics',
+         'Go to ER now if on chemo with possible neutropenia or chills; otherwise call clinic same day'],
+        ['New shortness of breath',
+         'Possible aspiration, blood clot, or radiation pneumonitis',
+         'Call 911 if severe; otherwise call clinic same day'],
+        ['Feeding tube falls out',
+         'Opening can begin to close within hours \u2014 cover the site right away',
+         'Call tube team / Go to ER now'],
+        ['Unable to keep fluids down, or no urination for 8+ hours',
+         'Risk of severe dehydration \u2014 may need IV fluids',
+         'Call clinic same day (Go to ER if dizzy or confused)'],
+        ['Losing weight quickly or cannot eat',
+         'Needs early nutritional intervention',
+         'Call clinic same day'],
+        ['Uncontrolled pain',
+         'Stronger or liquid pain options are available',
+         'Call clinic same day'],
     ]
     rf_table = Table(
         [[Paragraph('Symptom', ST['red_flag_header']),
-          Paragraph('Why It Matters', ST['red_flag_header'])]] +
-        [[Paragraph(s, ST['table_cell_bold']), Paragraph(w, ST['table_cell'])]
-         for s, w in red_flags],
-        colWidths=[2.8*inch, 3.9*inch],
+          Paragraph('Why It Matters', ST['red_flag_header']),
+          Paragraph('Action', ST['red_flag_header'])]] +
+        [[Paragraph(s, ST['table_cell_bold']),
+          Paragraph(w, ST['table_cell']),
+          Paragraph(a, ST['table_cell_bold'])]
+         for s, w, a in red_flags],
+        colWidths=[1.85*inch, 2.85*inch, 2.0*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -654,21 +700,23 @@ def build_guide(output_path: str, cfg: dict | None = None):
                         'May need multiple procedures.'))
 
     story.append(sub('Swallowing Rehabilitation'))
-    story.append(body('A speech-language pathologist can guide swallowing therapy to restore full function. '
-                      'Therapy is most effective when started early post-RT.'))
+    story.append(body('A speech-language pathologist can guide swallowing therapy to help improve swallowing '
+                      'and airway safety. Therapy is most effective when started early post-RT.'))
 
     story.append(sub('Nutritional Recovery'))
     story.append(body('It may take weeks to months to return to normal eating. Be patient with your recovery. '
-                      'Gradual advancement from liquids \u2192 puree \u2192 soft \u2192 normal foods works best.'))
+                      'Gradual advancement from liquids to puree to soft to normal foods works best.'))
 
-    story.append(sub('Feeding Tube Weaning Protocol'))
+    story.append(sub('Feeding Tube Weaning'))
     story.append(body('If you have a feeding tube, weaning is a gradual, supervised process. '
-                      'The goal is to increase oral intake while decreasing tube feeds, typically over '
-                      '4\u20138 weeks post-RT.'))
+                      'Your oncology, surgical (if applicable), and dietitian teams '
+                      'will decide when oral intake increases and when tube feeds can be reduced. Do not lower tube '
+                      'feeds on your own.'))
 
     story.append(sub('Cardiac Monitoring (If Needed)'))
-    story.append(body('If your treatment field included the heart, we monitor cardiac function with '
-                      'echocardiograms and troponin levels.'))
+    story.append(body('Heart follow-up depends on your radiation dose, medical history, symptoms, and other cancer '
+                      'medicines. Not everyone needs the same tests. Seek urgent care for new chest pressure, '
+                      'fainting, or severe shortness of breath.'))
 
     story.append(sub('CT Surveillance'))
     story.append(body('You will have CT imaging at regular intervals to monitor for recurrence. '
@@ -688,9 +736,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
         ['Nutrition', 'Kate Farms (plant-based)',       '~$45/12pk',
          'Alternative if soy-free, high fiber'],
         ['Pain/Reflux', 'Mylanta or Maalox',           '~$10',
-         'For Magic Mouthwash recipe'],
+         'Ask your care team before use'],
         ['Pain/Reflux', 'Omeprazole (PPI, OTC)',        '~$15/42ct',
-         'For acid reflux prevention'],
+         'Ask your care team if an acid blocker is right for you'],
         ['Swallowing', 'Magic Bullet blender',          '~$25',
          'Easy puree preparation'],
         ['Skin Care', 'Aquaphor Healing Ointment',      '~$12',
@@ -726,40 +774,57 @@ def build_guide(output_path: str, cfg: dict | None = None):
     ]))
     story.append(prod_table)
     story.append(spacer(6))
-    story.append(callout('Prescriptions (Viscous Lidocaine, PPI, Magic Mouthwash, pain medications) '
-                          'will be sent to your pharmacy by your care team.'))
+    story.append(callout('If your care team prescribes viscous lidocaine, an acid blocker, or pain medications, '
+                          'they will be sent to your pharmacy.'))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} \u2014 {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _hdr_inst = esc(cfg.get("institution", ""))
+    _hdr_spec = esc(cfg.get("specialty", ""))
+    if _hdr_inst or _hdr_spec:
+        _hdr = f"{_hdr_inst} \u2014 {_hdr_spec}" if (_hdr_inst and _hdr_spec) else (_hdr_inst or _hdr_spec)
+        story.append(sub(_hdr))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
     story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc(cfg['phone'])}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
     story.append(spacer(10))
     story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
 
     story.append(spacer(30))
     story.append(hr())
-    doc_name = cfg['doctor_name']
-    doc_spec = cfg['specialty']
-    doc_inst = cfg['institution']
-    doc_locs = cfg['locations']
-    doc_ver = cfg['version']
-    doc_date = cfg['version_date']
-    story.append(Paragraph(f'<b>{doc_name}</b><br/>'
-                            f'{doc_spec}<br/>'
-                            f"" + (f'{doc_inst} \u2014 {doc_locs}<br/>' if doc_locs else f'{doc_inst}<br/>') +
-                            f'Document Version {doc_ver}  |  {doc_date}',
+    doc_name = esc(cfg.get('doctor_name', ''))
+    doc_spec = esc(cfg.get('specialty', ''))
+    doc_inst = esc(cfg.get('institution', ''))
+    doc_locs = esc(cfg.get('locations', ''))
+    doc_ver = esc(cfg['version'])
+    doc_date = esc(cfg['version_date'])
+    _closing_lines = []
+    if doc_name:
+        _closing_lines.append(f'<b>{doc_name}</b>')
+    if doc_spec:
+        _closing_lines.append(doc_spec)
+    if doc_inst or doc_locs:
+        _closing_lines.append(f'{doc_inst} \u2014 {doc_locs}' if (doc_inst and doc_locs) else (doc_inst or doc_locs))
+    _closing_lines.append(f'Document Version {doc_ver}  |  {doc_date}')
+    story.append(Paragraph('<br/>'.join(_closing_lines),
                             ParagraphStyle('closing', parent=ST['body'],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("esophagus")))
 
     # ── BUILD ───────────────────────────────────────────────
     doc = SimpleDocTemplate(

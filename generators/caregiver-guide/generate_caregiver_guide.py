@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import sys
 import os
+from xml.sax.saxutils import escape as xml_escape
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -20,6 +22,7 @@ from reportlab.platypus import (
     PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -46,11 +49,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -230,7 +233,7 @@ def table_red_flag(header_row, data_rows, col_widths=None):
     all_rows = [
         [Paragraph(c, ST["red_flag_header"]) for c in header_row]
     ] + [
-        [Paragraph(c, ST["table_cell_bold"] if i == 0 else ST["table_cell"])
+        [Paragraph(c, ST["table_cell_bold"] if i in (0, len(row) - 1) else ST["table_cell"])
          for i, c in enumerate(row)]
         for row in data_rows
     ]
@@ -297,6 +300,10 @@ class PageNumCanvas(canvasmod.Canvas):
         self.restoreState()
 
 
+def esc(val) -> str:
+    return xml_escape(str(val))
+
+
 # ── Document builder ───────────────────────────────────────────
 def build_guide(output_path: str, cfg: dict | None = None):
     cfg = {**DEFAULTS, **(cfg or {})}
@@ -307,28 +314,34 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph("Your Guide to Caregiving", ST["cover_title"]))
     story.append(Paragraph("During Radiation Therapy", ST["cover_title"]))
     story.append(spacer(10))
-    story.append(Paragraph("Practical Support, Self-Care & Resources for Care Partners", ST["cover_sub"]))
+    story.append(Paragraph("Practical Support, Self-Care &amp; Resources for Care Partners", ST["cover_sub"]))
     story.append(spacer(30))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" — {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    loc_parts = [esc(cfg["institution"])] if cfg.get("institution") else []
+    if cfg.get("locations"):
+        loc_parts.append(esc(cfg["locations"]))
+    if loc_parts:
+        story.append(Paragraph(" \u2014 ".join(loc_parts), ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based guidance from NCCN, ASCO, MASCC, Cancer Support Community, and caregiver research",
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
+    story.append(Paragraph("Evidence-based guidance from NCCN, ASCO, MASCC skin-care guidance, Cancer Support Community, and caregiver research",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── SECTION 1: WELCOME — YOU MATTER TOO ─────────────────
     story.append(section("Section 1: Welcome — You Matter Too"))
-    story.append(body("<b>Caregiver distress is common: about one-third of cancer caregivers report depression symptoms, "
-                      "about one-third report anxiety symptoms, and roughly half report substantial caregiver burden.</b> "
-                      "You are not alone, and this guide exists because your wellbeing matters as much as your loved one's."))
+    story.append(body("Many cancer caregivers have anxiety, sadness, poor sleep, money worries, or a heavy workload. "
+                      "Caregiving may take a few hours a week or more than a full-time job. The workload depends on treatment, "
+                      "symptoms, travel, household duties, and the help available. These concerns are common, and they deserve support."))
     story.append(spacer(6))
 
     story.append(body("As a primary caregiver during radiation therapy (RT), you are taking on one of the most meaningful "
@@ -337,13 +350,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(6))
 
     story.append(sub("What Radiation Therapy Looks Like"))
-    story.append(body("<b>Schedule:</b> Daily appointments, 5 days per week, for 2-7 weeks depending on the diagnosis and "
-                      "treatment plan. Each session typically lasts 15-30 minutes, though the entire clinic visit may take 1-2 hours "
-                      "with waiting time."))
-    story.append(spacer(4))
-    story.append(body("<b>Cumulative effects:</b> Unlike chemotherapy, which works systemically, radiation therapy side effects are "
-                      "cumulative and location-specific. Side effects typically <b>peak mid-to-late treatment</b> and gradually resolve "
-                      "over 2-6 weeks after RT ends. Overall, RT side effects are <b>significantly milder than chemotherapy.</b>"))
+    story.append(body("Radiation schedules vary. Some people have one treatment or a few visits. Others have treatment over several "
+                      "weeks. Side effects depend on the body area treated, the treatment plan, other cancer medicines, and the person's "
+                      "health. Some people need little help, while others need substantial help. Symptoms may build during treatment or "
+                      "peak after it ends, and recovery can take longer than a few weeks. Use the written schedule and symptom plan from "
+                      "the radiation team."))
     story.append(spacer(6))
 
     story.append(sub("Your Role as a Caregiver"))
@@ -352,13 +363,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Medication management:</b> Tracking prescriptions, setting reminders, monitoring for side effects"))
     story.append(bullet("<b>Emotional support:</b> Being present during fear, anger, sadness, and uncertainty"))
     story.append(bullet("<b>Side effect monitoring:</b> Recognizing when symptoms warrant a phone call to the medical team"))
-    story.append(bullet("<b>Nutrition & meals:</b> Preparing small frequent meals, managing appetite loss, hydration"))
+    story.append(bullet("<b>Nutrition &amp; meals:</b> Preparing small frequent meals, managing appetite loss, hydration"))
     story.append(bullet("<b>Appointment coordination:</b> Keeping schedules, managing insurance, organizing medical records"))
     story.append(bullet("<b>Household management:</b> Tasks that your loved one can't manage due to fatigue"))
-    story.append(spacer(6))
-
-    story.append(body("<b>Average caregiving burden:</b> 32.9 hours per week — equivalent to a full-time job <b>on top of your other "
-                      "responsibilities.</b> This is significant, and it often goes unacknowledged."))
     story.append(spacer(6))
 
     story.append(callout("<b>Core message:</b> Caring for someone during treatment is hard work. You matter. Your health matters. "
@@ -383,9 +390,6 @@ def build_guide(output_path: str, cfg: dict | None = None):
         ["Weeks 5-7\n(If applicable)\nPeak Side Effects",
          "Fatigue at maximum, skin reactions worsen, appetite loss common. This is the hardest week for most patients emotionally. "
          "Your role: increase support, monitor red flags, celebrate reaching the finish line."],
-        ["Early Recovery\n(2-6 weeks post-RT)",
-         "Side effects resolve dramatically. Energy returns. Back to normal activities. Your role: support follow-up compliance, help "
-         "with continued nutrition, recognize and address post-treatment emotional shifts."],
         ["Long-Term\n(Months to Years)",
          "Late effects may emerge (cardiac, pulmonary, fertility issues depending on site). Your role: support follow-up appointments, "
          "healthy lifestyle habits, watch for delayed side effects."],
@@ -397,24 +401,24 @@ def build_guide(output_path: str, cfg: dict | None = None):
     ))
     story.append(spacer(6))
 
-    story.append(callout("<b>Key perspective:</b> Side effects from radiation therapy are generally <b>much milder than chemotherapy.</b> "
-                         "Most patients continue working or going to school during treatment. Your primary support focus is transportation, "
-                         "emotional presence, and nutrition — not intensive medical care."))
-
     # ── SECTION 3: PRACTICAL CAREGIVING SKILLS ────────────────
     story.append(section("Section 3: Practical Caregiving Skills"))
 
     story.append(sub("3A. Medication Management"))
-    story.append(body("Tracking medications is one of your most critical tasks. Patients under stress miss or misremember doses."))
-    story.append(bullet("<b>Weekly pill organizer:</b> Fill at the start of each week. Include all medications (prescription + OTC)."))
-    story.append(bullet("<b>Phone reminders:</b> Set alarms for key medications (nausea meds before meals, pain meds on schedule)."))
+    story.append(body("Help with medicines only if the patient wants you to. Keep one current list of prescription medicines, "
+                      "over-the-counter medicines, vitamins, and supplements. Follow the newest label and ask your care team whether "
+                      "each medicine is scheduled or used only when needed. Before using a pill organizer, ask a pharmacist which "
+                      "medicines may go in it. Keep oral cancer medicines in their original containers and ask the pharmacist how to "
+                      "handle and store them safely. If an opioid is prescribed, ask your care team about constipation, sleepiness, "
+                      "driving, locked storage, disposal, and naloxone. Call 911 if the patient cannot be awakened or has slow or "
+                      "difficult breathing."))
     story.append(bullet("<b>Updated medication list:</b> Maintain a current list with drug names, doses, and purposes. Bring to every appointment."))
     story.append(bullet("<b>Pharmacy coordination:</b> Confirm refills are available before they run out. Some medications take days to fill."))
     story.append(bullet("<b>Track side effects:</b> Note which medications help which side effects (e.g., \"ondansetron stops nausea within 30 min\")."))
     story.append(spacer(6))
 
     story.append(sub("3B. Appointment Coordination"))
-    story.append(body("5 appointments per week for 2-7 weeks requires systematic organization:"))
+    story.append(body("Radiation visits can be frequent, so staying organized helps:"))
     story.append(bullet("<b>Shared calendar:</b> Use a physical or digital calendar (Google Calendar, shared app) that you both can access."))
     story.append(bullet("<b>Backup transportation:</b> Identify 2-3 people who can drive if you are unavailable. Illness happens."))
     story.append(bullet("<b>Organized medical folder:</b> Keep insurance cards, ID, recent lab results, medication list, previous imaging, "
@@ -430,21 +434,24 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>High-protein foods:</b> Eggs, Greek yogurt, nuts, nut butters, lean meats, fish, cheese, cottage cheese, beans."))
     story.append(bullet("<b>Freezer meal prep:</b> Designate one day per week (Sunday is common) to prepare and freeze 10-15 individual meals. "
                         "Soups, casseroles, and marinated proteins freeze well."))
-    story.append(bullet("<b>Anti-nausea foods:</b> Ginger tea, lemon water, peppermint candy, saltines. Keep bedside for morning nausea."))
-    story.append(bullet("<b>High-calorie options if appetite loss:</b> Boost VHC, Ensure Max Protein, peanut butter, avocado, olive oil drizzled "
-                        "on vegetables, full-fat yogurt. Aim for 2,000+ calories daily."))
-    story.append(bullet("<b>Hydration tracking:</b> Dehydration is serious. Aim for 8-10 glasses of water daily. Use insulated tumbler with straw."))
+    story.append(bullet("Food and fluid needs are different for each person. Ask your care team or dietitian for the patient's goals, "
+                        "the safest food and drink textures, and the right nutrition drink. Follow any fluid limit for heart or kidney "
+                        "problems. Call the care team if swallowing is unsafe, weight is falling, urine becomes very dark or scarce, or "
+                        "the patient is drinking much less than usual. Ask the care team before using herbal teas or supplements, "
+                        "since some can interact with medicines or worsen reflux."))
     story.append(spacer(6))
 
     story.append(sub("3D. Skin Care Assistance"))
     story.append(body("Radiation therapy causes cumulative skin changes that peak 1-2 weeks after treatment ends. Your role in skin "
                       "care is important:"))
-    story.append(bullet("<b>Gentle hand-washing only:</b> No washcloths, loofahs, or scrubbing on the treatment site. Warm (not hot) water and gentle soap."))
-    story.append(bullet("<b>Fragrance-free moisturizer, 2x daily:</b> Apply after skin is patted (not rubbed) dry. Recommended: Cetaphil, "
-                        "CeraVe, Aquaphor. Heavy creams work better than lotions."))
+    story.append(bullet("Follow the skin plan from the radiation clinic. Wash gently with lukewarm water and a mild cleanser, then pat "
+                        "dry. Use only products the radiation team approves. The team may recommend a prescription cream or a protective "
+                        "film for some treatment areas. Do not put steroid cream on open, wet, weeping, infected, or ulcerated skin unless "
+                        "the radiation team tells you to. Call the team the same day for open or wet skin, drainage, bad odor, increasing "
+                        "pain, warmth, swelling, spreading color change, or fever of 100.4\u00b0F (38.0\u00b0C) or higher."))
     story.append(bullet("<b>Loose, soft clothing:</b> Avoid tight bras, belts, or seams over treatment area. Cotton is best."))
-    story.append(bullet("<b>Sun protection:</b> SPF 50+ year-round on the treated area for at least 1 year post-RT, even if skin appears healed."))
-    story.append(bullet("<b>Monitor for open sores:</b> If blisters or open wounds develop, call the cancer center immediately for wound care."))
+    story.append(bullet("<b>Sun protection:</b> Protect the treated area from sun (shade, clothing, and broad-spectrum SPF 30 or higher once skin is healed and approved by the radiation team)."))
+    story.append(bullet("<b>Monitor for open sores:</b> If blisters or open wounds develop, call the radiation team the same day for wound care."))
 
     # ── SECTION 4: MANAGING SIDE EFFECTS AT HOME ──────────────
     story.append(section("Section 4: Managing Side Effects at Home"))
@@ -453,58 +460,84 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Fatigue (Most Common — Affects 50-80% of Patients)"))
     story.append(body("<b>When it happens:</b> Usually starts week 3, peaks mid-to-late treatment. <b>It is NOT relieved by rest alone.</b>"))
-    story.append(bullet("<b>Expect complete exhaustion:</b> Your loved one may sleep 12+ hours and still feel tired. This is normal and temporary."))
+    story.append(bullet("Fatigue is common, but it varies. Let the patient decide which activities they can safely do, offer help with "
+                        "harder tasks, and build in rest breaks. Call the care team for a major change in alertness, trouble waking, "
+                        "confusion, new weakness, shortness of breath, fever, or fatigue that prevents drinking or basic self-care. "
+                        "Fatigue often improves after treatment, but it may last longer than several weeks."))
     story.append(bullet("<b>Exercise actually helps:</b> Even 10-20 minute walks improve fatigue and mood. Encourage gentle movement."))
-    story.append(bullet("<b>Delegate household tasks:</b> Your loved one cannot do laundry, dishes, yard work, or heavy lifting during RT. "
-                        "This is not laziness — it's biology."))
     story.append(bullet("<b>Frequent small meals:</b> Low blood sugar amplifies fatigue. Keep snacks available."))
     story.append(bullet("<b>Celebrate progress:</b> Reaching the end of each week is a big deal. Mark milestones."))
-    story.append(bullet("<b>Timeline:</b> Fatigue resolves within 4-6 weeks post-RT for most patients."))
     story.append(spacer(6))
 
     story.append(sub("Skin Reactions (Location-Dependent)"))
-    story.append(body("<b>Progression:</b> Redness → peaking 1-2 weeks AFTER RT ends → possible blisters in higher-dose areas → healing "
+    story.append(body("<b>Progression:</b> Redness -> peaking 1-2 weeks AFTER RT ends -> possible blisters in higher-dose areas -> healing "
                       "with potential permanent darkening."))
-    story.append(bullet("<b>Red/irritated skin:</b> Moisturize 2x daily (Cetaphil, CeraVe), loose clothing, SPF 50+ if exposed, avoid hot water."))
-    story.append(bullet("<b>Peeling:</b> Expect dry, peeling skin. Resist the urge to pick. Continue moisturizing."))
-    story.append(bullet("<b>Possible blisters (rare):</b> Only in high-dose areas. If open sores develop, call the cancer center for wound care immediately."))
+    story.append(bullet("<b>Red/irritated skin:</b> Follow the skin plan and products approved by the radiation team; use loose cotton clothing, avoid hot water, and protect skin from sun."))
+    story.append(bullet("<b>Possible blisters (rare):</b> Only in high-dose areas. If open sores develop, call the radiation team the same day for wound care."))
     story.append(bullet("<b>Post-RT darkening:</b> Some permanent pigmentation change is normal. Usually fades partially over 6-12 months."))
     story.append(spacer(6))
 
     story.append(sub("Nausea (10-40% Depending on Treatment Site)"))
     story.append(body("<b>Most common in:</b> Abdominal, pelvic, or thoracic RT."))
-    story.append(bullet("<b>Primary medication:</b> Ondansetron (Zofran) is usually prescribed. Take <b>on schedule</b>, not just when nauseous."))
-    story.append(bullet("<b>Ginger tea:</b> Steep fresh ginger or use ginger candy/lozenges. Evidence-based for nausea relief."))
+    story.append(bullet("<b>Ginger:</b> Ginger may help some people with nausea, but it should not replace prescribed medicine. Ask the care "
+                        "team before using it, especially if the patient takes blood thinners."))
     story.append(bullet("<b>Small bland meals:</b> White rice, plain chicken, crackers, toast, broth. Avoid greasy foods."))
-    story.append(bullet("<b>Red flag:</b> If unable to keep fluids down >24 hours, call the cancer center. Risk of dehydration."))
     story.append(spacer(6))
 
     story.append(sub("Pain (Site-Dependent: Throat, Chest, Abdomen)"))
-    story.append(body("Pain location depends on treatment site:"))
-    story.append(bullet("<b>Take prescribed pain medication on schedule</b> — don't wait for pain to worsen. Staying ahead of pain is easier than catching up."))
-    story.append(bullet("<b>Ice packs:</b> 15-20 minutes, wrapped in a thin cloth (not directly on skin). Helpful for general muscle soreness."))
-    story.append(bullet("<b>Gentle massage:</b> Light massage of shoulder/neck muscles can help if not directly on treatment site."))
+    story.append(body("Pain location depends on treatment site."))
+    story.append(bullet("Do not use heat, ice, or massage on the treatment area unless the radiation team says it is safe. Also ask first "
+                        "if the area has open skin, reduced feeling, swelling, a recent operation, a blood clot, or weak bone. Stop and call "
+                        "the care team if pain or skin changes worsen."))
     story.append(bullet("<b>Position changes:</b> Help your loved one find comfortable positions with extra pillows."))
-    story.append(bullet("<b>Heat (carefully):</b> Warm (not hot) baths or heating pads can help muscle tension."))
     story.append(spacer(12))
 
-    story.append(bold("RED FLAGS TABLE — When to Call Immediately:"))
+    story.append(bold("RED FLAGS: Call 911, Go to the ER, or Call Our Clinic Same Day"))
+    story.append(spacer(4))
+    story.append(body("<b>Call 911 now</b> for a first or new seizure, a seizure lasting 5 minutes or longer, repeated seizures without "
+                      "recovery, chest pain or pressure, severe trouble breathing, fainting, inability to wake, sudden confusion, signs of "
+                      "stroke (face drooping, arm weakness, speech trouble), uncontrolled bleeding, or immediate danger of self-harm. "
+                      "<b>Seizure first aid:</b> move hard objects away, protect the head, turn the person on their side if you can, do not "
+                      "hold them down, and put nothing in their mouth."))
+    story.append(body("<b>Go to the ER now</b> for a fever of 100.4\u00b0F (38.0\u00b0C) or higher with shaking chills/feeling very ill or "
+                      "while on chemotherapy (possible low white blood cells — tell the ER team about chemotherapy), coughing up or vomiting "
+                      "blood, or new leg weakness / loss of bladder or bowel control. <b>Call the oncology team the same day</b> for the "
+                      "other red flags below — do not wait for a set number of hours if the patient is getting worse."))
     story.append(spacer(4))
 
     red_flags_data = [
-        ["Fever ≥100.4°F", "Possible infection"],
-        ["Unable to keep fluids down >24 hours", "Dehydration risk"],
-        ["Severe skin breakdown/open sores", "Needs wound care evaluation"],
-        ["Uncontrolled pain despite medication", "May need dose adjustment"],
-        ["Sudden confusion or seizure", "ER immediately"],
-        ["New bleeding or bruising", "Blood count check needed"],
-        ["Difficulty swallowing/severe throat pain", "Urgent evaluation"],
-        ["Coughing up blood", "Emergency evaluation"],
+        ["First or new seizure, seizure lasting 5 minutes or longer, or repeated seizures",
+         "Neurologic emergency (protect head, turn on side, put nothing in mouth)",
+         "Call 911"],
+        ["Chest pain/pressure, severe trouble breathing, fainting, inability to wake, sudden confusion, stroke signs, or uncontrolled bleeding",
+         "Life-threatening emergency",
+         "Call 911"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher while on chemotherapy (possible low white blood cells) or with shaking chills / feeling very ill",
+         "Possible serious infection (febrile neutropenia); tell ER team about chemotherapy",
+         "Go to ER now"],
+        ["New leg weakness, numbness, or loss of bladder or bowel control",
+         "Possible spinal cord compression \u2014 needs urgent imaging",
+         "Go to ER now"],
+        ["Coughing up blood or vomiting blood",
+         "Urgent airway or bleeding evaluation needed",
+         "Go to ER now (Call 911 if heavy or trouble breathing)"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher (not on chemotherapy and feeling stable)",
+         "Possible infection needing same-day check",
+         "Call clinic same day"],
+        ["Severe skin breakdown, open/wet sores, drainage, or spreading redness",
+         "Needs same-day wound care or infection evaluation",
+         "Call clinic same day"],
+        ["Trouble swallowing liquids/medicines, repeated vomiting, very dark/little urine, new dizziness, or worsening diarrhea",
+         "Risk of dehydration or malnutrition",
+         "Call clinic same day"],
+        ["Uncontrolled pain despite medication, or new minor bleeding/bruising",
+         "Needs dose adjustment or blood count check",
+         "Call clinic same day"],
     ]
     story.append(table_red_flag(
-        ["Red Flag Symptom", "Why Call"],
+        ["Red Flag Symptom", "Why It Matters", "Action"],
         red_flags_data,
-        col_widths=[2.4*inch, 3.3*inch],
+        col_widths=[2.35*inch, 2.65*inch, 1.70*inch],
     ))
     story.append(spacer(6))
     story.append(callout("<b>When in doubt, call.</b> The cancer center has a nurse line for exactly these questions. It's better to call "
@@ -512,16 +545,17 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 5: EMOTIONAL SUPPORT ──────────────────────────
     story.append(section("Section 5: Emotional Support — What to Say (and What Not To)"))
-    story.append(body("Radiation therapy is psychologically difficult. Your emotional support may matter more than any medication. "
-                      "But knowing what to say is hard."))
+    story.append(body("Emotional support is an important part of care, but different people want different kinds of support. Ask what "
+                      "helps. Some phrases can feel dismissive to some people, while others may find them comforting. Pay attention to "
+                      "the patient's response. Try asking, 'Do you want me to listen, help solve the problem, or simply sit with you?'"))
     story.append(spacer(6))
 
     story.append(sub("What Your Loved One May Be Feeling"))
     story.append(body("Cancer treatment triggers real emotional responses:"))
     story.append(bullet("<b>Fear:</b> Of recurrence, of dying, of treatment not working, of becoming a burden"))
     story.append(bullet("<b>Anger:</b> 'Why me?' at the unfairness of the diagnosis"))
-    story.append(bullet("<b>Sadness & grief:</b> Loss of health, loss of time, loss of the life they expected to have"))
-    story.append(bullet("<b>Withdrawal & isolation:</b> Not wanting to see friends, feeling unlike themselves"))
+    story.append(bullet("<b>Sadness &amp; grief:</b> Loss of health, loss of time, loss of the life they expected to have"))
+    story.append(bullet("<b>Withdrawal &amp; isolation:</b> Not wanting to see friends, feeling unlike themselves"))
     story.append(bullet("<b>Loss of control:</b> Daily appointments, medical decisions, body changes — nothing feels in their control"))
     story.append(bullet("<b>Guilt:</b> 'I'm a burden to my family,' 'I should be stronger,' 'I should be more grateful'"))
     story.append(spacer(6))
@@ -529,27 +563,25 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(sub("What Actually Helps Most"))
     story.append(body("<b>Here's the good news:</b> Listening without judgment is more powerful than advice."))
     story.append(spacer(4))
-    story.append(Paragraph("<b>✓ 'I'm here to listen'</b>", ST["body_bold"]))
+    story.append(Paragraph("<b>&bull; 'I'm here to listen'</b>", ST["body_bold"]))
     story.append(callout("Listening without trying to fix or minimize is the most powerful support. Let them talk. Let them cry. "
                          "You don't have to solve their fear — you just have to witness it."))
-    story.append(Paragraph("<b>✓ 'How can I help today?'</b>", ST["body_bold"]))
+    story.append(Paragraph("<b>&bull; 'How can I help today?'</b>", ST["body_bold"]))
     story.append(callout("Ask specific questions instead of vague offers. 'What's for dinner tonight?' is better than 'Let me know if you need anything.'"))
-    story.append(Paragraph("<b>✓ 'I'm not going anywhere'</b>", ST["body_bold"]))
+    story.append(Paragraph("<b>&bull; 'I'm not going anywhere'</b>", ST["body_bold"]))
     story.append(callout("Consistency matters more than intensity. Daily presence beats occasional grand gestures."))
-    story.append(Paragraph("<b>✓ 'Your feelings are valid'</b>", ST["body_bold"]))
+    story.append(Paragraph("<b>&bull; 'Your feelings are valid'</b>", ST["body_bold"]))
     story.append(callout("Don't try to talk them out of their fear or sadness. Validate what they're feeling, even if you think they're being too negative."))
-    story.append(Paragraph("<b>✓ Sit together in silence</b>", ST["body_bold"]))
+    story.append(Paragraph("<b>&bull; Sit together in silence</b>", ST["body_bold"]))
     story.append(callout("Presence matters more than words. Sometimes just being in the same room while they rest is exactly what they need."))
     story.append(spacer(6))
 
     story.append(sub("What to Avoid"))
-    story.append(body("<b>These phrases often cause harm, even with good intent:</b>"))
     story.append(bullet("<b>'Stay positive!'</b> — Dismisses real emotions. Implies their fear is weakness. Avoid."))
     story.append(bullet("<b>'Everything happens for a reason'</b> — Often offensive. Implies this suffering is somehow deserved or meaningful. Avoid."))
     story.append(bullet("<b>'I know how you feel'</b> — You don't. Unless you've had cancer, don't claim to understand."))
     story.append(bullet("<b>'At least it's not...'</b> — Minimizes their experience. Cancer is cancer."))
     story.append(bullet("<b>'You'll be fine'</b> — False reassurance when they're expressing fear. Invalidates their worry."))
-    story.append(bullet("<b>'You're so strong'</b> — Actually exhausting. They don't always feel strong. They feel scared."))
     story.append(bullet("<b>'Have you tried...' (alternative medicine, diet, supplements)</b> — Implies conventional treatment is insufficient. Avoid unsolicited advice."))
     story.append(spacer(6))
 
@@ -558,14 +590,16 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 6: COMMUNICATING WITH THE MEDICAL TEAM ────────
     story.append(section("Section 6: Communicating with the Medical Team"))
-    story.append(body("You are an extra set of ears and advocate during treatment. Here's how to maximize that role:"))
+    story.append(body("Ask the patient what help they want and what information may be shared. With the patient's agreement, you can "
+                      "join visits, take notes, and help ask questions. It is normal for part of a visit to be private. Written permission "
+                      "is usually needed for full record or portal access, so ask the clinic which form it uses. The patient can change "
+                      "these choices at any time."))
     story.append(spacer(6))
 
     story.append(sub("Before Appointments"))
     story.append(bullet("<b>Write down questions</b> during the week. Patients under stress miss ~50% of what's discussed in appointments."))
     story.append(bullet("<b>Bring updated medication list</b> (including supplements and OTC drugs)."))
     story.append(bullet("<b>Clarify your role:</b> Will you be in the exam room? Clinic waiting room? Taking notes? Confirm with your loved one."))
-    story.append(bullet("<b>HIPAA release:</b> Have your loved one sign a release form so you can access records and participate in discussions."))
     story.append(spacer(6))
 
     story.append(sub("During Appointments"))
@@ -583,13 +617,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>File all paperwork</b> in your organized medical folder."))
     story.append(spacer(6))
 
-    story.append(callout("<b>You are an advocate.</b> Don't be shy about asking questions or asking for clarification. Good doctors welcome engaged family members. "
-                         "If a provider makes you feel like a burden for asking questions, that's a sign of a problem."))
-
     # ── SECTION 7: TAKING CARE OF YOURSELF ────────────────────
     story.append(section("Section 7: Taking Care of Yourself"))
-    story.append(body("<b>About one-third of cancer caregivers report depression, and about one-third report anxiety.</b> "
-                      "You cannot pour from an empty cup. Your health matters."))
+    story.append(body("You cannot pour from an empty cup. Your health matters."))
     story.append(spacer(6))
 
     story.append(sub("Red Flags for Caregiver Burnout"))
@@ -606,59 +636,57 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(6))
 
     story.append(sub("What Actually Helps — Evidence-Based Strategies"))
-    story.append(bullet("<b>Accept help & build a team:</b> Identify 3-5 people (family, friends, neighbors) and assign specific tasks. "
+    story.append(bullet("<b>Accept help &amp; build a team:</b> Identify 3-5 people (family, friends, neighbors) and assign specific tasks. "
                         "Example: 'Maria brings meals Mondays,' 'Bob handles yard work.' Don't turn down offers."))
-    story.append(bullet("<b>Exercise:</b> Even 20 minutes per day of walking, cycling, or yoga reduces caregiver depression and anxiety measurably. "
-                        "This is not optional — this is medicine for you."))
+    story.append(bullet("Choose one realistic way to care for your health. It might be movement, sleep, a meal, quiet time, a medical "
+                        "visit, or asking someone else to take a task. Any safe amount of movement can count. Take breaks when you can; "
+                        "a useful break may be brief or long. Self-care should lower your load, not become another test you can fail."))
     story.append(bullet("<b>Maintain YOUR medical appointments:</b> Your own health doesn't go on pause. Regular checkups, dentist, eye doctor — do them."))
     story.append(bullet("<b>Set boundaries:</b> It's okay to say no. It's okay to take a night off. It's okay to need alone time."))
-    story.append(bullet("<b>Respite care — take breaks without guilt:</b> Arrange for someone to stay with your loved one while you take 2-4 hours "
-                        "for yourself. This is not abandonment. This is self-preservation."))
-    story.append(bullet("<b>Dyadic exercise:</b> Exercise together (walks, yoga, swimming). Improves BOTH of your physical health and relationship quality."))
     story.append(bullet("<b>Maintain social connections:</b> Don't isolate. Keep friendships active, even if briefly."))
     story.append(spacer(6))
 
     story.append(sub("Professional Support for You"))
-    story.append(body("<b>Only 16% of cancer clinics routinely screen caregivers for distress.</b> The NCCN Distress Thermometer "
-                      "(a simple 0\u201310 scale) was designed for cancer care distress screening and can be used as a quick "
-                      "self-check, but caregiver-specific tools such as CancerSupportSource\u2013Caregiver may better identify "
-                      "caregiver needs. A score of 4+ on the DT warrants professional support. If you're struggling, ask for a referral:"))
+    story.append(body("A distress rating can start a conversation, but there is no single caregiver cutoff that fits everyone. Ask for "
+                      "help if worry, sadness, anger, poor sleep, substance use, hopelessness, or feeling trapped affects daily life. A "
+                      "caregiver-specific screening tool can help match support to your needs, but it is not a diagnosis. If you may hurt "
+                      "yourself or someone else, call or text 988 now. Call 911 for immediate danger."))
     story.append(bullet("<b>Oncology social worker:</b> Available at most cancer centers, usually free. They understand caregiver burden."))
-    story.append(bullet("<b>CancerCare:</b> Free individual counseling for caregivers. Call 1-800-813-4673 or visit cancercare.org"))
+    story.append(bullet("<b>CancerCare:</b> Free online caregiver support groups are open to anyone in the U.S. Free individual counseling is for New York and New Jersey residents. Call 1-800-813-4673 or visit cancercare.org"))
     story.append(bullet("<b>Cancer Support Community:</b> Free support groups for caregivers. In-person and virtual options."))
-    story.append(bullet("<b>Therapy or counseling:</b> Insurance usually covers mental health. Ask for a referral or use your insurance to find providers. "
-                        "<b>Telehealth therapy is equally effective</b> \u2014 a 2024 RCT of 1,250 patients showed virtual palliative care achieved "
-                        "identical outcomes to in-person visits for both patients and caregivers."))
+    story.append(bullet("<b>Therapy, counseling, or palliative care:</b> Ask what is available in person, by phone, or by video and what "
+                        "your insurance covers. A large study found similar patient quality of life with video and in-person palliative "
+                        "care, but it did not prove that all online therapy is identical to in-person care. Choose the format that fits "
+                        "the person, the problem, and the services available."))
     story.append(bullet("<b>Your own doctor:</b> Talk to your primary care physician about caregiver burnout. Screening for depression is standard."))
     story.append(spacer(6))
 
     story.append(callout("<b>Remember:</b> Taking care of yourself is not selfish. It's essential. Your loved one needs you healthy and present more than they need you to martyr yourself."))
 
     # ── SECTION 8: FINANCIAL & LOGISTICAL RESOURCES ──────────
-    story.append(section("Section 8: Financial & Logistical Resources"))
+    story.append(section("Section 8: Financial &amp; Logistical Resources"))
     story.append(body("Cancer treatment is expensive. Many resources exist to help. Here are the most useful:"))
     story.append(spacer(6))
 
     story.append(sub("Transportation"))
-    story.append(bullet("<b>American Cancer Society Road to Recovery:</b> Free volunteer-driven transportation to/from RT appointments. "
-                        "Call 1-800-227-2345 or visit cancer.org/roadtorecovery"))
     story.append(bullet("<b>Hospital-based transport:</b> Many cancer centers have partnerships with Uber Health or other rideshare programs. Ask social work."))
     story.append(bullet("<b>Rideshare programs:</b> Some insurance plans cover Uber/Lyft for medical appointments. Check your plan."))
     story.append(spacer(6))
 
-    story.append(sub("Financial Assistance & Grants"))
-    story.append(bullet("<b>CancerCare:</b> Grants for treatment-related costs (copayments, deductibles, medicines). Up to $200-$5,000. "
-                        "cancercare.org or call 1-800-813-4673"))
-    story.append(bullet("<b>Family Reach:</b> Emergency financial assistance for families. Sliding scale based on income. familyreach.org"))
+    story.append(sub("Financial Assistance &amp; Grants"))
+    story.append(bullet("<b>Family Reach:</b> Limited emergency help with non-medical costs; your care team or social worker applies for you. familyreach.org"))
     story.append(bullet("<b>Triage Cancer:</b> Free legal and financial education for cancer patients. triagecancer.org"))
     story.append(bullet("<b>Hospital financial counselor:</b> Most cancer centers have financial aid counselors. <b>Ask to speak with them.</b> "
                         "They know about grants and programs you may qualify for."))
     story.append(spacer(6))
 
     story.append(sub("FMLA (Family Medical Leave Act)"))
-    story.append(body("<b>What it is:</b> Up to 12 weeks of unpaid leave per year to care for a seriously ill family member."))
-    story.append(body("<b>Who qualifies:</b> You must work for a company with 50+ employees, have worked there ≥1 year, and work in a state "
-                      "that covers FMLA."))
+    story.append(body("<b>What it is:</b> Up to 12 weeks of unpaid leave per year to care for a spouse, child, or parent with a serious health condition."))
+    story.append(body("Federal FMLA may provide unpaid, job-protected leave for eligible workers caring for a spouse, child, or parent. "
+                      "Work history, hours, employer size, work location, and family relationship rules apply. State leave and employer "
+                      "benefits are separate. Check with human resources and the U.S. Department of Labor. Grants, counseling, and "
+                      "volunteer rides depend on eligibility, current funding, location, and availability. Ask an oncology social worker "
+                      "or navigator to check what is open now, apply early, and make a backup transportation plan."))
     story.append(body("<b>Important:</b> FMLA does NOT provide income. You're unpaid during the leave. But your job is protected and health "
                       "insurance continues."))
     story.append(body("<b>Some states offer paid family leave:</b> California, New York, New Jersey, and others pay a percentage of your salary. "
@@ -670,7 +698,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
                         "They can help navigate insurance denials and find coverage."))
     story.append(bullet("<b>Insurance company case manager:</b> Many insurance plans assign a case manager for cancer patients. Ask your insurance "
                         "company for yours."))
-    story.append(bullet("<b>Patient advocacy organizations:</b> Disease-specific groups (Leukemia & Lymphoma Society, Breast Cancer Network, etc.) "
+    story.append(bullet("<b>Patient advocacy organizations:</b> Disease-specific groups (Leukemia &amp; Lymphoma Society, Breast Cancer Network, etc.) "
                         "often have navigators who help with insurance."))
 
     # ── SECTION 9: WHEN TREATMENT ENDS ───────────────────────
@@ -681,7 +709,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Your Role Shifts"))
     story.append(body("You transition from medical coordinator to <b>wellness partner.</b> Instead of managing daily RT logistics, you're now supporting:"))
-    story.append(bullet("<b>Healing:</b> Most acute side effects resolve 2-6 weeks post-RT. Be patient with slower-than-expected recovery."))
+    story.append(bullet("<b>Healing:</b> Recovery can take longer than a few weeks. Be patient with slower-than-expected recovery."))
     story.append(bullet("<b>Follow-up compliance:</b> Oncology follow-ups, cardiac monitoring, thyroid screening (depending on RT site). "
                         "Keep these appointments religiously."))
     story.append(bullet("<b>Wellness habits:</b> Exercise together, prepare heart-healthy meals, maintain healthy weight, support stress management."))
@@ -714,32 +742,29 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── WHEN TO SEEK HELP: ESCALATION GUIDE ─────────────────
     story.append(section("When to Seek Help: Escalation Guide"))
-    story.append(body("As a caregiver, you need to know when to act. Here is a three-tier guide:"))
-    story.append(spacer(4))
-
-    story.append(sub("Call the Radiation Team Today"))
-    story.append(bullet("New or worsening skin breakdown at the treatment site"))
-    story.append(bullet("Difficulty eating or drinking lasting >24 hours"))
-    story.append(bullet("Persistent diarrhea (>4 loose stools/day) not responding to medication"))
-    story.append(bullet("Fever 100.4\u00b0F or higher during treatment"))
-    story.append(bullet("New or worsening pain not controlled by current medications"))
-    story.append(bullet("Signs of dehydration (dark urine, dizziness, confusion)"))
-    story.append(spacer(4))
-
-    story.append(sub("Go to the ER Now"))
-    story.append(bullet("Fever with chills/rigors (especially if on chemotherapy)"))
-    story.append(bullet("Uncontrolled bleeding"))
-    story.append(bullet("New weakness in legs, loss of bladder/bowel control (possible spinal cord compression)"))
-    story.append(bullet("Severe chest pain or new shortness of breath"))
-    story.append(bullet("Confusion, seizures, or sudden severe headache"))
-    story.append(bullet("Unable to keep any fluids down for >12 hours"))
+    story.append(body("As a caregiver, you need to know when to act. Here is a three-tier guide matching Section 4:"))
     story.append(spacer(4))
 
     story.append(sub("Call 911"))
-    story.append(bullet("Loss of consciousness or unresponsiveness"))
-    story.append(bullet("Severe difficulty breathing"))
-    story.append(bullet("Active seizure lasting >5 minutes"))
-    story.append(bullet("Signs of stroke (face drooping, arm weakness, speech difficulty)"))
+    story.append(bullet("First or new seizure, seizure lasting 5 minutes or longer, or repeated seizures without recovery"))
+    story.append(bullet("Loss of consciousness, fainting, or inability to wake"))
+    story.append(bullet("Severe trouble breathing or chest pain / pressure"))
+    story.append(bullet("Signs of stroke (face drooping, arm weakness, speech difficulty) or sudden confusion"))
+    story.append(bullet("Uncontrolled bleeding, or immediate danger of self-harm (call or text 988 for crisis support)"))
+    story.append(spacer(4))
+
+    story.append(sub("Go to the ER Now"))
+    story.append(bullet("Fever of 100.4\u00b0F (38.0\u00b0C) or higher with shaking chills / feeling very ill, or while on chemotherapy (possible low white blood cells)"))
+    story.append(bullet("New weakness in legs, numbness, or loss of bladder/bowel control (possible spinal cord compression)"))
+    story.append(bullet("Coughing up blood or vomiting blood (call 911 if heavy or trouble breathing)"))
+    story.append(spacer(4))
+
+    story.append(sub("Call the Radiation Team Same Day"))
+    story.append(bullet("Fever of 100.4\u00b0F (38.0\u00b0C) or higher (if not on chemotherapy and feeling stable)"))
+    story.append(bullet("New or worsening skin breakdown, open/wet sores, drainage, or spreading redness at the treatment site"))
+    story.append(bullet("Persistent diarrhea (>4 loose stools/day), repeated vomiting, or trouble swallowing liquids/medicines"))
+    story.append(bullet("New or worsening pain not controlled by current medications, or new minor bleeding/bruising"))
+    story.append(bullet("Signs of dehydration (very dark or very little urine, dizziness on standing)"))
     story.append(spacer(4))
 
     story.append(callout("<b>Tell any ER or urgent-care clinician</b> about your loved one's cancer diagnosis, current treatment, "
@@ -751,10 +776,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(4))
 
     story.append(sub("Palliative Care"))
-    story.append(body("Palliative care focuses on <b>symptom management, comfort, and quality of life</b> and can be used "
-                      "<b>at any stage of illness, alongside curative treatment.</b> You do not need to stop cancer treatment "
-                      "to receive palliative care. It includes pain management, nausea control, emotional support, and help "
-                      "with goals-of-care conversations. Ask for a palliative care referral if symptoms are not well-controlled."))
+    story.append(body("Palliative care helps with symptoms, stress, family communication, and quality of life while cancer treatment "
+                      "continues. It can support both the patient and the caregiver. Ask for a referral when either person needs more "
+                      "help. Do not guess how to lift, transfer, give tube feeding, manage a wound, or handle cancer medicine. Ask the "
+                      "care team to teach the task and watch you show it back. Some insurance plans cover caregiver skills training when "
+                      "it is part of the patient's care plan; ask what is available and covered."))
     story.append(spacer(4))
 
     story.append(sub("Hospice"))
@@ -764,20 +790,19 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "as the primary goal."))
 
     # ── SECTION 10: RESOURCES & PRODUCTS ──────────────────────
-    story.append(section("Section 10: Recommended Resources & Products"))
+    story.append(section("Section 10: Recommended Resources &amp; Products"))
     story.append(body("Below are commonly helpful products and services with estimated costs. These are suggestions, not endorsements."))
     story.append(spacer(6))
 
     products = [
         ["Nutrition", "Boost VHC shakes (27-pack)",                  "~$55"],
         ["Nutrition", "Ensure Max Protein shakes",                   "~$30"],
-        ["Nutrition", "Ginger tea (anti-nausea)",                    "~$8"],
         ["Skin Care", "CeraVe moisturizing cream",                   "~$16"],
         ["Skin Care", "Aquaphor healing ointment",                   "~$12"],
         ["Comfort", "Soft cotton clothing for treatment area",       "~$20–40"],
         ["Organization", "Weekly pill organizer",                    "~$8"],
         ["Organization", "Medical binder/folder system",             "~$10"],
-        ["Caregiver Mental Health", "CancerCare counseling",         "Free"],
+        ["Caregiver Mental Health", "CancerCare counseling (NY/NJ residents)", "Free"],
         ["Caregiver Mental Health", "Cancer Support Community",      "Free"],
         ["Caregiver Mental Health", "Therapy/counseling",            "Insurance-dependent"],
         ["Transportation", "American Cancer Society Road to Recovery", "Free"],
@@ -808,39 +833,53 @@ def build_guide(output_path: str, cfg: dict | None = None):
     ]))
     story.append(prod_table)
     story.append(spacer(6))
-    story.append(callout("Most caregiver support services (counseling, financial assistance, transportation) are FREE through "
-                         "cancer-focused nonprofits. Cost should never prevent you from seeking help."))
-
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    header_parts = [esc(cfg["institution"])] if cfg.get("institution") else []
+    if cfg.get("specialty"):
+        header_parts.append(esc(cfg["specialty"]))
+    if header_parts:
+        story.append(sub(" \u2014 ".join(header_parts)))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
-    story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
-    story.append(spacer(10))
-    story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
+    story.append(sub("Phone &amp; Emergency Numbers"))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc(cfg['phone'])}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
+    story.append(spacer(4))
+    story.append(bold("Life-threatening emergency: Call 911."))
+    story.append(body("<b>988 Suicide &amp; Crisis Lifeline:</b> Call or text 988 (24/7 free, confidential mental health and crisis support)"))
+    story.append(body("<b>Poison Help:</b> 1-800-222-1222 (24/7 help for accidental medication errors or overdoses)"))
     story.append(spacer(6))
 
     story.append(sub("Caregiver Support Resources (All Free or Low-Cost)"))
-    story.append(body("<b>CancerCare:</b> 1-800-813-4673 | Free counseling for caregivers"))
+    story.append(body("<b>CancerCare:</b> 1-800-813-4673 | Free online caregiver support groups (U.S.); free counseling for NY/NJ residents"))
     story.append(body("<b>Cancer Support Community:</b> 1-888-793-9355 | Free support groups"))
     story.append(body("<b>American Cancer Society:</b> 1-800-227-2345 | Transportation, lodging, support programs"))
-    story.append(body("<b>National Association of Social Workers:</b> Find a therapist near you"))
-    story.append(spacer(30))
+    story.append(body("<b>Oncology Social Worker:</b> Ask your cancer center for a referral to an oncology social worker or local therapist"))
+    story.append(spacer(20))
 
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    sig_lines = []
+    if cfg.get("doctor_name"):
+        sig_lines.append(f"<b>{esc(cfg['doctor_name'])}</b>")
+    if cfg.get("specialty"):
+        sig_lines.append(esc(cfg["specialty"]))
+    _loc_parts = [esc(cfg["institution"])] if cfg.get("institution") else []
+    if cfg.get("locations"):
+        _loc_parts.append(esc(cfg["locations"]))
+    if _loc_parts:
+        sig_lines.append(" \u2014 ".join(_loc_parts))
+    sig_lines.append(f"Document Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}")
+    story.append(Paragraph("<br/>".join(sig_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
@@ -851,6 +890,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
                             ParagraphStyle("final", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=11, leading=15,
                                            textColor=TEAL, fontName="Helvetica-Bold")))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("caregiver")))
 
     # ── BUILD ────────────────────────────────────────────────
     doc = SimpleDocTemplate(

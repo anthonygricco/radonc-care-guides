@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import sys
 import os
+from xml.sax.saxutils import escape as xml_escape
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -20,6 +22,7 @@ from reportlab.platypus import (
     PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -46,11 +49,11 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
 
@@ -230,7 +233,7 @@ def table_red_flag(header_row, data_rows, col_widths=None):
     all_rows = [
         [Paragraph(c, ST["red_flag_header"]) for c in header_row]
     ] + [
-        [Paragraph(c, ST["table_cell_bold"] if i == 0 else ST["table_cell"])
+        [Paragraph(c, ST["table_cell_bold"] if i in (0, len(row) - 1) else ST["table_cell"])
          for i, c in enumerate(row)]
         for row in data_rows
     ]
@@ -297,6 +300,10 @@ class PageNumCanvas(canvasmod.Canvas):
         self.restoreState()
 
 
+def esc(val) -> str:
+    return xml_escape(str(val))
+
+
 # ── Document builder ───────────────────────────────────────────
 def build_guide(output_path: str, cfg: dict | None = None):
     cfg = {**DEFAULTS, **(cfg or {})}
@@ -306,33 +313,41 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Spacer(1, 1.0 * inch))
     story.append(Paragraph("Eating Well During Radiation Therapy", ST["cover_title"]))
     story.append(spacer(10))
-    story.append(Paragraph("Your Nutrition Guide for Treatment & Recovery", ST["cover_sub"]))
+    story.append(Paragraph("Your Nutrition Guide for Treatment &amp; Recovery", ST["cover_sub"]))
     story.append(spacer(40))
 
-    if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+    if cfg.get("patient_name"):
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" — {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    loc_parts = [esc(cfg["institution"])] if cfg.get("institution") else []
+    if cfg.get("locations"):
+        loc_parts.append(esc(cfg["locations"]))
+    if loc_parts:
+        story.append(Paragraph(" \u2014 ".join(loc_parts), ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based guidance from ESPEN 2021, ASPEN 2026 (H&N), MASCC/ISOO, ASTRO, MSK, and MD Anderson",
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
+    story.append(Paragraph("Evidence-based guidance from ESPEN 2021, ASPEN 2026 (H&amp;N), MASCC/ISOO, ASTRO, MSK, and MD Anderson",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── SECTION 1: WHY NUTRITION MATTERS ──────────────────
     story.append(section("Section 1: Why Nutrition Matters During Radiation"))
-    story.append(body("<b>Good nutrition during radiation therapy directly affects your treatment outcomes.</b> "
-                      "Patients who maintain their weight and nutritional status have fewer treatment breaks, fewer hospitalizations, and better cure rates."))
+    story.append(body("Nutrition support can help you keep your strength and stay on treatment. If food changes and nutrition drinks "
+                      "are not enough, tube feeding may help with nutrition, fluids, and medicines. A feeding tube does not guarantee "
+                      "fewer hospital visits, uninterrupted treatment, better cancer control, or longer life. Your care team will "
+                      "review the possible benefits and risks with you."))
     story.append(spacer(6))
 
     story.append(sub("The Numbers"))
-    story.append(bullet("Head & Neck RT: 35-60% arrive malnourished; up to 88% become malnourished during treatment"))
+    story.append(bullet("Head &amp; Neck RT: 35-60% arrive malnourished; up to 88% become malnourished during treatment"))
     story.append(bullet("Esophageal cancer RT: 85% malnutrition, 79% weight loss during treatment"))
-    story.append(bullet("Critical weight loss (≥5%) occurs in 60% of patients by end of RT"))
+    story.append(bullet("Critical weight loss (5% or more) occurs in 60% of patients by end of RT"))
     story.append(bullet("Weight loss during RT is associated with worse overall survival and progression-free survival"))
     story.append(spacer(6))
 
@@ -343,40 +358,37 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Manage side effects through food choices"))
     story.append(spacer(6))
 
-    story.append(callout("<b>Every calorie counts during radiation.</b> This is not the time to diet or \"eat clean.\" "
-                         "Your body needs fuel to heal from radiation and fight cancer."))
-
     # ── SECTION 2: NUTRITIONAL TARGETS ──────────────────────
     story.append(section("Section 2: Your Nutritional Targets"))
 
     story.append(sub("Calories"))
-    story.append(body("Target: <b>25–30 calories per kilogram of body weight daily</b> (per ESPEN 2021 cancer nutrition guidelines; "
-                      "higher if experiencing complications or significant weight loss). For <b>head and neck cancer</b>, "
-                      "newer ASPEN 2026 guidance recommends at least <b>30 kcal/kg/day</b>."))
-    story.append(body("<b>Simple calculation example:</b> A 150-lb (68 kg) person needs approximately <b>1,700–2,040 calories per day</b> during RT (or ≥2,040 for H&N cancer)."))
+    story.append(body("These calorie and protein numbers are starting estimates, not a plan for everyone. Your needs depend on your "
+                      "treatment, weight trend, strength, symptoms, and health conditions. Ask for an individual plan if you have "
+                      "diabetes, obesity, kidney or liver disease, swelling, or another prescribed diet. The goal is to protect your "
+                      "strength and muscle while avoiding unwanted weight loss."))
+    story.append(body("<b>Simple calculation example:</b> A 150-lb (68 kg) person needs approximately <b>1,700\u20132,040 calories per day</b> during RT (or 2,040 or more for H&amp;N cancer)."))
     story.append(spacer(6))
 
     story.append(sub("Protein"))
-    story.append(body("Target: <b>1.0–1.5 grams per kilogram daily</b> (ESPEN 2021). For <b>head and neck cancer</b>, "
-                      "ASPEN 2026 recommends <b>1.2–1.5 g/kg/day</b>. Include protein at every meal and snack."))
-    story.append(body("<b>Example:</b> A 150-lb person needs <b>68-102 grams of protein per day</b>."))
+    story.append(body("A common starting range is <b>1.0\u20131.5 g/kg/day</b> (for a 150-lb person, about <b>68\u2013102 grams of protein per day</b>). <b>Your dietitian sets your exact target</b> based on your cancer type, weight trend, and kidney health."))
     story.append(spacer(6))
 
     story.append(sub("Hydration"))
-    story.append(body("Target: <b>at least 64 oz (8 cups) of fluid daily</b>; more if diarrhea, vomiting, or fever."))
+    story.append(body("Ask your care team how much fluid is right for you, especially if you have kidney or heart disease, "
+                      "a fluid limit, vomiting, or diarrhea (see Section 5 for hydration tips and dehydration signs)."))
     story.append(spacer(6))
 
     targets_data = [
-        ["Calories", "25–30 cal/kg (H&N: ≥30)", "1,700–2,040 for 150 lb"],
-        ["Protein", "1.0-1.5 g/kg", "68-102 g for 150 lb"],
-        ["Fluids", "64+ oz/day", "More if diarrhea or vomiting"],
-        ["Meals", "6-8 small meals", "Every 2-3 hours"],
+        ["Calories", "25\u201330 cal/kg (H&amp;N: 30 or more)", "1,700\u20132,040 for 150 lb"],
+        ["Protein", "1.0\u20131.5 g/kg (your dietitian sets your exact target)", "68\u2013102 g for 150 lb"],
+        ["Fluids", "Ask your care team", "Your goal may be higher if you have diarrhea or vomiting"],
+        ["Meals", "6\u20138 small meals", "Every 2\u20133 hours"],
         ["Weigh yourself", "2x per week", "Track trends, not daily fluctuations"],
     ]
     story.append(table_green(
         ["Target", "Goal", "Example"],
         targets_data,
-        col_widths=[1.5*inch, 1.8*inch, 2.5*inch],
+        col_widths=[1.4*inch, 2.7*inch, 2.6*inch],
     ))
 
     # ── SECTION 3: MANAGING SIDE EFFECTS ────────────────────
@@ -385,79 +397,71 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("Radiation affects different parts of your body differently. The strategies below are organized by side effect."))
     story.append(spacer(6))
 
-    story.append(sub("Mouth & Throat Pain (Mucositis) — Head & Neck Radiation Therapy"))
-    story.append(body("<b>Timeline:</b> Affects up to 91% of H&N RT patients; begins weeks 1-3."))
+    story.append(sub("Mouth &amp; Throat Pain (Mucositis) \u2014 Head &amp; Neck Radiation Therapy"))
+    story.append(body("<b>Timeline:</b> Affects up to 91% of H&amp;N RT patients; begins weeks 1-3."))
     story.append(spacer(4))
     story.append(body("<b>What to eat:</b> Soft, moist, room-temperature or cold foods. Examples: smoothies, yogurt, pudding, mashed potatoes, oatmeal, scrambled eggs, ice cream."))
     story.append(spacer(4))
     story.append(body("<b>What to avoid:</b> Citrus, tomatoes, spicy foods, rough/crunchy textures, very hot foods."))
     story.append(spacer(4))
-    story.append(body("<b>Pain management tips:</b> Take pain medication 30 minutes before eating. Try a salt-and-soda rinse before meals. Ask your team about lidocaine rinse."))
+    story.append(body("<b>Pain management tips:</b> Ask your team about timing prescribed pain medicine before eating and trying a salt-and-soda rinse before meals. If viscous lidocaine rinse is prescribed, do not eat or drink for 60 minutes afterward because mouth numbness increases choking risk."))
     story.append(spacer(4))
-    story.append(body("<b>Emerging evidence:</b> A 2024 meta-analysis suggests curcumin mouthwash may reduce mucositis severity/pain "
-                      "in H&N RT, but this is not yet strong enough for a routine recommendation. Ask your oncology team if "
-                      "this is available at your center as a complementary option."))
+    story.append(body("<b>Supplements under study:</b> Curcumin, glutamine, and arginine may help selected patients, but they are not "
+                      "standard care for everyone. Products can differ and may interact with cancer treatment. Ask your oncology team "
+                      "to check the exact product before you use it."))
     story.append(spacer(6))
 
     story.append(sub("Difficulty Swallowing (Dysphagia)"))
-    story.append(body("<b>Food texture levels:</b> Adjust texture based on your swallowing function."))
-    story.append(bullet("<b>Level 1 (Pureed):</b> Pudding consistency — smoothies, pureed soups, yogurt, baby food, applesauce"))
-    story.append(bullet("<b>Level 2 (Mechanically soft):</b> Ground meats, well-cooked pasta, mashed vegetables, soft bread"))
-    story.append(bullet("<b>Level 3 (Advanced):</b> Soft regular foods, avoid crunchy/hard/sticky items"))
-    story.append(spacer(4))
-    story.append(body("<b>Thickened liquids:</b> If thin liquids are difficult to swallow, thicken them with baby rice cereal or commercial thickeners."))
-    story.append(spacer(4))
-    story.append(body("<b>Swallowing exercises:</b> Do them even if you can still swallow — this prevents muscle atrophy during and after treatment."))
+    story.append(body("Radiation can make swallowing hard. A speech-language pathologist can tell you which foods, drinks, and exercises "
+                      "are safest for you. Many centers use the IDDSI system to name food textures and drink thicknesses. Do not thicken "
+                      "drinks or change textures on your own. Ask your swallowing team for your safe level. Call your care team if you "
+                      "cough or choke, have a wet or gurgly voice, or feel food stick."))
     story.append(spacer(6))
 
-    story.append(sub("Nausea & Vomiting — Abdominal, Pelvic, or Chest Radiation"))
-    story.append(body("<b>Key strategy:</b> Eat BEFORE you feel nauseous. Small meals every 2-3 hours."))
+    story.append(sub("Nausea &amp; Vomiting \u2014 Abdominal, Pelvic, or Chest Radiation"))
+    story.append(body("Your nausea plan depends on the area being treated and any cancer medicines you receive. Ask your care team "
+                      "whether your anti-nausea medicine is meant to prevent symptoms or be used only when symptoms occur. Do not fast "
+                      "before radiation unless your treatment team tells you to. Ask whether a small, bland meal before treatment may help."))
     story.append(spacer(4))
-    story.append(body("<b>Anti-nausea foods:</b> Ginger (tea, candy, fresh), lemon water, peppermint tea, saltines, bland starchy foods (white rice, toast, plain potatoes)."))
-    story.append(spacer(4))
-    story.append(body("<b>What to avoid:</b> Greasy/fried/spicy foods, strong odors, eating 2-3 hours before treatment."))
+    story.append(body("<b>Anti-nausea foods:</b> Ginger (tea, candy, fresh \u2014 check with your care team if you take blood thinners), lemon water, peppermint tea, saltines, bland starchy foods (white rice, toast, plain potatoes)."))
     story.append(spacer(4))
     story.append(body("<b>Temperature trick:</b> Serve food room temperature or cold (reduces nausea-inducing smells)."))
-    story.append(spacer(4))
-    story.append(body("<b>Medication:</b> Take ondansetron (Zofran) on schedule, not just when you feel nauseous."))
     story.append(spacer(6))
 
     story.append(sub("Diarrhea — Pelvic or Abdominal Radiation"))
     story.append(body("<b>Prevalence:</b> Affects 50-80% of pelvic/abdominal RT patients."))
     story.append(spacer(4))
-    story.append(body("<b>Low-residue diet:</b> White rice, white bread, lean meats, bananas, applesauce (BRAT diet)."))
+    story.append(body("During active diarrhea, lower-fiber foods may help for a short time. Choose foods that still provide protein and "
+                      "calories, such as eggs, chicken, fish, tofu, smooth nut butter, white rice or pasta, potatoes without skin, and "
+                      "yogurt if tolerated. Do not live on the BRAT diet alone. Ask your care team when to add other foods back."))
     story.append(spacer(4))
-    story.append(body("<b>What to avoid:</b> High-fiber foods, raw vegetables, dairy (temporarily), caffeine, artificial sweeteners (sorbitol)."))
+    story.append(body("<b>What to avoid:</b> High-fiber foods, raw vegetables, milk and soft cheese (temporarily), caffeine, artificial sweeteners (sorbitol)."))
     story.append(spacer(4))
-    story.append(body("<b>Probiotics — Emerging evidence:</b> Some probiotic formulations (e.g., multi-strain Lactobacillus-based products) "
-                      "have shown benefit in reducing RT-induced diarrhea in clinical studies. Evidence quality is limited "
-                      "and heterogeneous, and brand/formulation continuity has been an issue in probiotic research. "
-                      "Start BEFORE treatment if possible. Ask your team for a specific recommendation rather than "
-                      "self-selecting a brand."))
+    story.append(body("<b>Probiotics:</b> A specific probiotic may help prevent diarrhea for some people receiving radiation. The product "
+                      "and timing matter. Do not start one on your own. Ask your cancer team first, especially if you have low "
+                      "infection-fighting blood cells (neutropenia), a central line, severe mouth or bowel sores, or are very ill."))
     story.append(spacer(4))
-    story.append(body("<b>Hydration is critical:</b> Drink 3-4 quarts daily; include electrolytes (sports drinks, broths, coconut water)."))
-    story.append(spacer(4))
-    story.append(body("<b>When to call your team:</b> Diarrhea >6 episodes/day, blood in stool, or signs of dehydration."))
+    story.append(body("Tell your cancer team when diarrhea starts or is getting worse. Count how many more stools you have than on a "
+                      "normal day. Call the same day for fever of 100.4\u00b0F (38.0\u00b0C) or higher (go to the ER now if you are on "
+                      "chemotherapy and may have low white blood cells or shaking chills), blood or black stool, strong belly pain, "
+                      "dizziness, very little urine, or trouble drinking. If you receive immunotherapy, report diarrhea right away. "
+                      "Ask your care team before starting a diarrhea medicine, probiotic, or fiber product."))
     story.append(spacer(6))
 
-    story.append(spacer(4))
-    story.append(body("<b>Emerging nutrients:</b> Oral glutamine and arginine have shown possible benefit for RT-related oral mucositis "
-                      "in early trials (including a 2025 triple-blind RCT), but these should be considered emerging/conditional, "
-                      "not routine standard care. Discuss with your dietitian before starting any supplements."))
-    story.append(spacer(6))
     story.append(sub("Taste Changes (Dysgeusia)"))
-    story.append(body("<b>Timing:</b> Common during H&N RT; may persist months after treatment ends."))
+    story.append(body("<b>Timing:</b> Common during H&amp;N RT; may persist months after treatment ends."))
     story.append(spacer(4))
     story.append(body("<b>Strategies:</b> Experiment with tart/sour flavors (lemon, vinegar), umami flavors (soy sauce, parmesan, mushrooms), stronger seasonings."))
     story.append(spacer(4))
     story.append(body("<b>Metallic taste tip:</b> Use plastic utensils instead of metal."))
     story.append(spacer(4))
-    story.append(body("<b>Zinc supplementation:</b> 50-100 mg/day has mixed evidence but may help — discuss with your oncology team."))
+    story.append(body("<b>Zinc:</b> Zinc has not been shown to help every patient with taste changes or mouth sores. Too much can cause "
+                      "copper deficiency, low blood counts, nerve problems, and medicine interactions. Ask your care team before taking zinc."))
     story.append(spacer(4))
     story.append(body("<b>Recovery:</b> Taste usually returns gradually 1-6 months after RT ends."))
     story.append(spacer(6))
 
-    story.append(sub("Dry Mouth (Xerostomia) — Head & Neck Radiation"))
+    story.append(sub("Dry Mouth (Xerostomia) \u2014 Head &amp; Neck Radiation"))
     story.append(body("<b>Strategy:</b> Add sauces, gravies, and broths to all foods."))
     story.append(bullet("Dip dry foods in liquid before eating"))
     story.append(bullet("Sip water constantly throughout meals"))
@@ -466,7 +470,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Artificial saliva products: Biotene, XyliMelts"))
     story.append(spacer(6))
 
-    story.append(sub("Loss of Appetite & Early Satiety"))
+    story.append(sub("Loss of Appetite &amp; Early Satiety"))
     story.append(body("<b>Strategy:</b> Eat calorie-dense foods, not volume-dense. Prioritize protein and calories FIRST (before filling up on vegetables)."))
     story.append(spacer(4))
     story.append(body("<b>Liquid calories count:</b> Smoothies, milkshakes, nutritional supplements all contribute to your daily targets."))
@@ -487,10 +491,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
         ["Peanut/almond butter", "7g protein, 190 cal per 2 tbsp", "Add to smoothies, toast, oatmeal"],
         ["Avocado", "3g protein, 240 cal per fruit", "Add to smoothies, toast, salads"],
         ["Cheese (any kind)", "7g protein, 110 cal per oz", "Snack or add to meals"],
-        ["Nuts & trail mix", "5-7g protein, 170 cal per 1/4 cup", "Easy to keep nearby"],
+        ["Nuts &amp; trail mix", "5-7g protein, 170 cal per 1/4 cup", "Easy to keep nearby"],
         ["Olive oil", "0 protein, 120 cal per tbsp", "Add to soups, pasta, vegetables"],
         ["Boost VHC shake", "22g protein, 530 cal per 8oz", "Complete liquid meal"],
-        ["Ensure Max Protein", "30g protein, 150 cal per bottle", "Higher protein option"],
         ["Ice cream (full-fat)", "3-5g protein, 270 cal per cup", "Yes, ice cream counts!"],
     ]
     story.append(table_simple(
@@ -498,14 +501,15 @@ def build_guide(output_path: str, cfg: dict | None = None):
         power_foods_data,
         col_widths=[2.0*inch, 2.3*inch, 2.5*inch],
     ))
+    story.append(body("<b>High-protein, lower-calorie drinks:</b> These may help when you need more protein but not more calories. Ask your "
+                      "dietitian which type of nutrition drink fits your goal."))
     story.append(spacer(6))
-
-    story.append(callout("<b>This is NOT the time to count calories DOWN.</b> Every calorie is helping your body heal from radiation. "
-                         "High-fat, high-calorie foods are your allies during treatment."))
 
     # ── SECTION 5: HYDRATION ────────────────────────────────
     story.append(section("Section 5: Hydration"))
-    story.append(body("<b>Minimum:</b> 64 oz (8 cups) daily — more if diarrhea, vomiting, or fever."))
+    story.append(body("Ask your care team how much fluid is right for you. Vomiting, diarrhea, fever, kidney or heart disease, diabetes, "
+                      "and a fluid limit can change what is safe. If you are losing fluid, ask whether you need an oral rehydration drink. "
+                      "Call your care team for dizziness, confusion, very dark or low urine, or trouble keeping fluids down."))
     story.append(spacer(6))
 
     story.append(sub("What Counts as Fluid"))
@@ -513,17 +517,15 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(6))
 
     story.append(sub("Signs of Dehydration"))
-    story.append(bullet("Dark urine"))
+    story.append(bullet("Urinating much less often or very dark urine"))
     story.append(bullet("Dry lips and mouth"))
-    story.append(bullet("Dizziness, especially when standing"))
-    story.append(bullet("Headache"))
-    story.append(bullet("Skin tenting (skin doesn't snap back when pinched)"))
+    story.append(bullet("Dizziness, especially when standing up"))
+    story.append(bullet("Headache, unusual sleepiness, or new confusion"))
     story.append(spacer(6))
 
     story.append(sub("When to Call Your Team"))
-    story.append(bullet("Unable to keep fluids down for >12 hours"))
-    story.append(bullet("Severe diarrhea (>6 episodes/day)"))
-    story.append(bullet("Dizziness standing up"))
+    story.append(bullet("Trouble keeping fluids down (do not wait \u2014 call the same day)"))
+    story.append(bullet("Dizziness when standing up, very little dark urine, or unusual sleepiness"))
     story.append(bullet("IV hydration may be available at your cancer center if you're struggling"))
     story.append(spacer(6))
 
@@ -536,15 +538,14 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # ── SECTION 6: TUBE FEEDING ─────────────────────────────
     story.append(PageBreak())
     story.append(section("Section 6: Tube Feeding — A Tool, Not a Failure"))
-    story.append(body("<b>If your medical team recommends a feeding tube, this is a proactive tool to ensure you complete treatment without interruptions — not a sign of failure.</b>"))
+    story.append(body("<b>If your medical team recommends a feeding tube, this is a tool to help you get nutrition, fluids, and medicines when eating and drinking are not enough — not a sign of failure.</b>"))
     story.append(spacer(6))
 
     story.append(sub("When It's Recommended"))
-    story.append(bullet("Head & Neck RT when swallowing becomes too painful (feeding tube rates in H&N cancer are often "
-                        "higher than many expect — a 2025 systematic review reported overall gastrostomy prevalence around 44%, "
-                        "with most placements reactive rather than prophylactic)"))
-    story.append(bullet("Esophageal cancer RT with severe esophagitis"))
-    story.append(bullet("Significant weight loss (>10% in 6 months)"))
+    story.append(bullet("Some patients benefit from a feeding tube placed before problems become severe; others may need one only if "
+                        "eating or drinking falls behind. Your team will decide with you based on weight trend, swallowing, expected "
+                        "treatment effects, other health problems, and your preferences."))
+    story.append(bullet("Esophageal cancer radiation when severe esophagitis makes eating or drinking too difficult"))
     story.append(spacer(6))
 
     story.append(sub("How It Works"))
@@ -553,20 +554,15 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(spacer(6))
 
     story.append(sub("Benefits"))
-    story.append(bullet("Ensures adequate nutrition even if swallowing is too painful"))
-    story.append(bullet("Prevents treatment breaks due to malnutrition"))
-    story.append(bullet("Reduces hospitalizations"))
-    story.append(bullet("Patients with feeding tubes have BETTER treatment outcomes than those who struggle to eat inadequately by mouth"))
+    story.append(bullet("Can provide nutrition, fluids, and medicines even if swallowing is too painful"))
     story.append(spacer(6))
-
-    story.append(callout("<b>Patients who maintain nutrition through a feeding tube have better treatment outcomes than those who struggle to eat poorly.</b> "
-                         "Accepting a tube feeding is a proactive, evidence-based choice."))
-    story.append(spacer(6))
-    story.append(sub("ASPEN 2026 H&N Cancer Nutrition Pathway"))
-    story.append(body("The new ASPEN 26 guideline for adults with head and neck cancer recommends:"))
+    story.append(sub("ASPEN 2026 H&amp;N Cancer Nutrition Pathway"))
+    story.append(body("The 2026 ASPEN guideline for adults with head and neck cancer recommends:"))
     story.append(bullet("<b>Malnutrition screening at first presentation</b> and regularly throughout treatment/recovery"))
     story.append(bullet("<b>Comprehensive assessment</b> with validated oncology nutrition tools (PG-SGA)"))
-    story.append(bullet("<b>Weekly dietitian contact</b> during RT/CRT"))
+    story.append(bullet("<b>Nutrition follow-up during recovery:</b> Head-and-neck treatment side effects may worsen for a short time "
+                        "after radiation ends. Keep regular dietitian and swallowing-team visits during treatment and early recovery. "
+                        "Ask for help before weight loss becomes severe."))
     story.append(bullet("<b>Interdisciplinary management</b> including speech pathology for swallowing"))
 
     # ── SECTION 7: FOOD SAFETY ─────────────────────────────
@@ -590,42 +586,58 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Unwashed produce"))
     story.append(spacer(6))
 
-    story.append(callout("<b>Focus on eating well with safe food handling — not restricting your already limited diet.</b> "
-                         "You're not immunocompromised from radiation alone; safe food handling is sufficient."))
+    story.append(callout("Most people receiving radiation for a solid tumor do not need a special ‘neutropenic diet.’ Some cancers and "
+                         "treatment plans can lower infection-fighting blood cells. Follow safe food-handling rules, and ask your care "
+                         "team whether you need extra precautions."))
 
     # ── SECTION 8: RED FLAGS ────────────────────────────────
     story.append(PageBreak())
-    story.append(section("Section 8: When to Worry — Weight & Nutrition Red Flags"))
-    story.append(body("Contact your care team immediately if you experience any of these:"))
+    story.append(section("Section 8: When to Worry \u2014 Weight &amp; Nutrition Red Flags"))
+    phone_text = esc(cfg["phone"]) if cfg.get("phone") else "___________________________"
+    story.append(body(f"<b>Radiation oncology phone:</b> {phone_text}. "
+                      "<b>Call 911</b> for severe trouble breathing, chest pain, fainting, sudden confusion, or choking that does not clear. "
+                      "<b>Go to the ER now</b> for a fever of 100.4\u00b0F (38.0\u00b0C) or higher if you are on chemotherapy and may have low white blood cells or shaking chills (tell the ER team you are on chemotherapy), or if you have severe dehydration with fainting or confusion. "
+                      "<b>Call our clinic the same day</b> if eating or drinking drops sharply, you have trouble keeping fluids down, diarrhea or vomiting is worsening, swallowing liquids becomes hard, you cough or choke with meals, pain keeps you from eating, you are losing weight quickly, or you have a fever of 100.4\u00b0F (38.0\u00b0C) or higher when not on chemotherapy. Do not use a portal message for an emergency."))
     story.append(spacer(6))
 
     red_flags_data = [
-        ["Weight loss >5% in 1 month", "Call your care team; dietitian referral urgently needed"],
-        ["Unable to eat for >2-3 days", "May need nutritional supplements or tube feeding evaluation"],
-        ["Severe diarrhea (>6 episodes/day)", "Dehydration risk; may need IV fluids and medication adjustment"],
-        ["Unable to keep fluids down >12 hours", "Dehydration emergency; call immediately"],
-        ["Blood in stool or vomit", "Urgent evaluation needed"],
-        ["Severe mouth pain preventing eating", "Pain management optimization needed; consider stronger medications"],
-        ["Unintentional weight loss >10% in 6 months", "Significant malnutrition; comprehensive assessment needed"],
+        ["Severe trouble breathing, chest pain, fainting, sudden confusion, or choking that does not clear",
+         "Life-threatening airway, heart, or neurologic emergency",
+         "Call 911"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher while on chemotherapy (possible low white blood cells) or with shaking chills / feeling very ill",
+         "Possible serious infection (febrile neutropenia); tell ER team you are on chemotherapy",
+         "Go to ER now"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher (not on chemotherapy and feeling stable)",
+         "Possible infection needing prompt evaluation",
+         "Call clinic same day"],
+        ["Trouble keeping fluids down, repeated vomiting, very dark/little urine, or dizziness on standing",
+         "Risk of dehydration; IV fluids or stronger anti-nausea medicine may be needed",
+         "Call clinic same day (ER if fainting or confusion)"],
+        ["Coughing or choking with meals, wet/gurgly voice, or trouble swallowing liquids",
+         "Risk of food or liquid entering the lungs (aspiration); swallowing team evaluation needed",
+         "Call clinic same day"],
+        ["Losing weight quickly, unable to eat, or severe mouth/throat pain preventing eating",
+         "Risk of malnutrition and treatment interruption; pain plan and dietitian review needed",
+         "Call clinic same day"],
     ]
     story.append(table_red_flag(
-        ["Red Flag", "What to Do"],
+        ["Symptom / Red Flag", "Why It Matters", "Action"],
         red_flags_data,
-        col_widths=[2.5*inch, 3.3*inch],
+        col_widths=[2.35*inch, 2.65*inch, 1.70*inch],
     ))
     story.append(spacer(6))
 
-    story.append(callout("<b>Ask your care team to refer you to a registered dietitian.</b> Individualized nutrition counseling is proven to improve outcomes during RT — and it's covered by most insurance."))
+    story.append(callout("<b>Ask your care team to refer you to a registered dietitian.</b> Individualized nutrition counseling is proven to improve outcomes during RT. Coverage varies, so ask the clinic and your insurer."))
 
     # ── SECTION 9: QUICK REFERENCE BY SITE ──────────────────
     story.append(section("Section 9: Quick Reference by Radiation Site"))
     story.append(spacer(6))
 
     site_data = [
-        ["Head & Neck", "Mucositis, dry mouth, dysphagia, taste changes", "Soft/moist/cold foods, high-calorie supplements, swallowing exercises"],
+        ["Head &amp; Neck", "Mucositis, dry mouth, dysphagia, taste changes", "Soft/moist/cold foods, high-calorie supplements, swallowing exercises"],
         ["Chest/Lung", "Esophagitis, nausea, appetite loss", "Soft bland foods, small meals, avoid hot/spicy, room-temp foods"],
-        ["Pelvic", "Diarrhea, nausea, bladder irritation", "Low-residue diet, probiotics (Visbiome/Culturelle), BRAT foods, extra hydration"],
-        ["Abdominal", "Nausea, diarrhea, appetite loss", "Small frequent meals, ginger, low-fiber, probiotics"],
+        ["Pelvic", "Diarrhea, nausea, bladder irritation", "Lower-fiber foods for a short time; ask your team before using probiotics"],
+        ["Abdominal", "Nausea, diarrhea, appetite loss", "Small frequent meals, ginger, low-fiber foods for a short time; ask your team before using probiotics"],
         ["Brain", "Nausea, fatigue, steroid-related appetite increase", "Anti-nausea foods, balanced meals, manage steroid hunger"],
     ]
     story.append(table_simple(
@@ -636,26 +648,28 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 10: PRODUCTS & RESOURCES ────────────────────
     story.append(PageBreak())
-    story.append(section("Section 10: Recommended Products & Resources"))
+    story.append(section("Section 10: Recommended Products &amp; Resources"))
     story.append(spacer(6))
 
     products_data = [
         ["Supplements", "Boost VHC shakes (27-pack)", "~$55"],
-        ["Supplements", "Ensure Max Protein (24-pack)", "~$35-40"],
-        ["Anti-nausea", "Ginger tea / ginger chews", "~$8-10"],
-        ["Probiotics", "Multi-strain probiotic (ask your team)", "~$30-60"],
+        ["Supplements", "High-protein, lower-calorie drink (ask your dietitian)", "~$35-40"],
+        ["Anti-nausea", "Ginger tea / ginger chews (check if on blood thinners)", "~$8-10"],
+        ["Probiotics", "Probiotic (only if your care team approves a specific product)", "Varies"],
         ["Oral Care", "Biotene mouthwash", "~$10"],
         ["Oral Care", "XyliMelts (dry mouth lozenges)", "~$12"],
         ["Kitchen", "High-protein cookbook", "~$20"],
         ["Kitchen", "Blender (for smoothies/purees)", "~$30-50"],
         ["Hydration", "Insulated water bottle", "~$15-25"],
         ["Comfort", "Lip balm (for dry lips)", "~$5"],
-        ["Support", "Registered dietitian consult", "Usually covered by insurance"],
+        ["Support", "Dietitian visits may be covered through your cancer center or health plan, but coverage varies. Ask the clinic and "
+                    "your insurer. A social worker or financial counselor may help with the cost of visits, food, nutrition drinks, or "
+                    "tube-feeding supplies.", ""],
     ]
     story.append(table_simple(
         ["Category", "Product", "Est. Cost"],
         products_data,
-        col_widths=[1.8*inch, 2.3*inch, 1.4*inch],
+        col_widths=[1.6*inch, 3.7*inch, 1.4*inch],
     ))
     story.append(spacer(12))
 
@@ -663,19 +677,34 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(hr())
     story.append(spacer(8))
     story.append(Paragraph("<b>Contact Information</b>", ST["section_title"]))
-    story.append(body(cfg["doctor_name"]))
-    story.append(body(cfg["specialty"]))
-    story.append(body(cfg["institution"]))
-    story.append(body(cfg["locations"]))
+    if cfg.get("doctor_name"):
+        story.append(body(esc(cfg["doctor_name"])))
+    if cfg.get("specialty"):
+        story.append(body(esc(cfg["specialty"])))
+    if cfg.get("institution"):
+        story.append(body(esc(cfg["institution"])))
+    if cfg.get("locations"):
+        story.append(body(esc(cfg["locations"])))
     story.append(spacer(4))
-    story.append(body(cfg["address_1"]))
-    story.append(body(cfg["address_2"]))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+    if cfg.get("address_2"):
+        story.append(body(esc(cfg["address_2"])))
     story.append(spacer(4))
-    story.append(body(f"<b>Phone:</b> {cfg['phone']}"))
-    story.append(spacer(12))
+    if cfg.get("phone"):
+        story.append(body(f"<b>Phone:</b> {esc(cfg['phone'])}"))
+    else:
+        story.append(body("<b>Your care team phone:</b> ___________________________"))
+    story.append(spacer(4))
+    story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
+    story.append(spacer(10))
 
-    story.append(callout("<b>Eating during radiation therapy can be challenging, but every calorie helps your body heal.</b> "
-                         "Don't be afraid to ask for help — your care team includes a registered dietitian who specializes in exactly this."))
+    story.append(callout("<b>Eating during radiation therapy can be challenging, and you do not have to figure it out alone.</b> "
+                         "Ask your care team for a referral to an oncology registered dietitian whenever eating, drinking, or weight becomes hard to manage."))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("nutrition")))
 
     # ── Build PDF ───────────────────────────────────────────
     doc = SimpleDocTemplate(

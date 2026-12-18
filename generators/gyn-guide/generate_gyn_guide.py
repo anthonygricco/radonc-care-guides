@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-GYN (Cervical, Uterine & Vulvar) Radiotherapy Supportive Care Guide — PDF Generator
+GYN (Cervical, Uterine, Vaginal & Vulvar) Radiotherapy Supportive Care Guide — PDF Generator
 Generates a polished, patient-facing PDF with GYN-specific content.
 Customizable: doctor name, institution, contact info, version date.
 """
@@ -8,17 +8,19 @@ from __future__ import annotations
 
 import sys
 import os
-from datetime import datetime
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from xml.sax.saxutils import escape as xml_escape
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
-from reportlab.lib.colors import HexColor, white, black
+from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Frame, PageTemplate
+    PageBreak, HRFlowable
 )
 from reportlab.pdfgen import canvas as canvasmod
+from journal_pages import build_journal_story, journal_config_for_guide
 
 # ── Design tokens ──────────────────────────────────────────────
 NAVY      = HexColor("#1B2A4A")
@@ -44,13 +46,16 @@ DEFAULTS = dict(
     specialty     = "Radiation Oncology",
     institution   = "Main Line Health",
     locations     = "Lankenau Medical Center & Riddle Hospital",
-    phone         = "1.866.CALL.MLH (1.866.225.5654)",
+    phone         = "Lankenau 484.476.2436 · Riddle 484.227.2150 (day and after hours)",
     address_1     = "100 East Lancaster Ave · Rosengarten Bldg, Basement · Wynnewood, PA 19096",
     address_2     = "1078 West Baltimore Pike · Health Center 1, Ground Floor · Media, PA 19063",
-    version       = "1.1",
-    version_date  = "March 2026",
+    version       = "1.4",
+    version_date  = "December 2026",
     patient_name  = "",          # blank = generic guide
 )
+
+def esc(val) -> str:
+    return xml_escape(str(val))
 
 
 # ── Styles ─────────────────────────────────────────────────────
@@ -223,7 +228,7 @@ class PageNumCanvas(canvasmod.Canvas):
         self.setFont("Helvetica", 8)
         self.setFillColor(GRAY_MED)
         self.drawString(MARGIN_L, PAGE_H - MARGIN_T + 18,
-                        "GYN Radiotherapy — Supportive Care Guide")
+                        "Supportive Care During Cervical, Uterine, Vaginal, or Vulvar Radiation")
         self.drawRightString(PAGE_W - MARGIN_R, PAGE_H - MARGIN_T + 18,
                              self.cfg["doctor_name"])
         # footer
@@ -243,31 +248,33 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(Paragraph("YOUR TREATMENT", ST["cover_title"]))
     story.append(Paragraph("TOOLKIT", ST["cover_title"]))
     story.append(spacer(10))
-    story.append(Paragraph("GYN (Cervical, Uterine &amp; Vulvar) Radiotherapy", ST["cover_sub"]))
-    story.append(Paragraph("Supportive Care Guide", ST["cover_sub"]))
+    story.append(Paragraph("Supportive Care During Cervical, Uterine, Vaginal, or Vulvar Radiation", ST["cover_sub"]))
     story.append(spacer(30))
 
     if cfg["patient_name"]:
-        story.append(Paragraph(f"Prepared for: <b>{cfg['patient_name']}</b>",
+        story.append(Paragraph(f"Prepared for: <b>{esc(cfg['patient_name'])}</b>",
                                 ST["cover_author"]))
         story.append(spacer(8))
 
-    story.append(Paragraph(cfg["doctor_name"], ST["cover_author"]))
-    story.append(Paragraph(cfg["specialty"], ST["cover_author"]))
-    story.append(Paragraph(f"{cfg['institution']}" + (f" — {cfg['locations']}" if cfg.get('locations') else ""), ST["cover_author"]))
+    if cfg.get("doctor_name"):
+        story.append(Paragraph(esc(cfg["doctor_name"]), ST["cover_author"]))
+    if cfg.get("specialty"):
+        story.append(Paragraph(esc(cfg["specialty"]), ST["cover_author"]))
+    _cov_loc = " \u2014 ".join(p for p in [esc(cfg["institution"]), esc(cfg["locations"])] if p)
+    if _cov_loc:
+        story.append(Paragraph(_cov_loc, ST["cover_author"]))
     story.append(spacer(40))
-    story.append(Paragraph(f"Version {cfg['version']}  |  {cfg['version_date']}", ST["cover_author"]))
-    story.append(Paragraph("Evidence-based protocols from NCCN guidelines, ABS/ASTRO consensus statements,<br/>"
+    story.append(Paragraph(f"Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}", ST["cover_author"]))
+    story.append(Paragraph("Evidence-based protocols from NCCN guidelines, ASTRO consensus statements,<br/>"
                             "MSK sexual health rehabilitation, and Cancer Research UK pelvic radiation guides",
                             ParagraphStyle("ev", parent=ST["cover_author"], fontSize=9, leading=13)))
     story.append(PageBreak())
 
     # ── WELCOME ─────────────────────────────────────────────
     story.append(section("Welcome to Week 1"))
-    opening = ("You are about to start a challenging but survivable journey. "
-               "GYN radiotherapy typically lasts 5\u20137 weeks (external beam plus brachytherapy boost), "
-               "and side effects are <b>cumulative</b> — they start slowly and build over time, "
-               "often peaking in weeks 4\u20135 and continuing into the recovery period.")
+    opening = ("Your schedule depends on your cancer and treatment plan. You may have external-beam radiation, "
+               "internal radiation called brachytherapy, cancer medicines, or a combination. Some people have "
+               "only a few treatments. Ask your care team to mark the parts of this guide that apply to you.")
     story.append(body(opening))
     story.append(body("This guide contains the evidence-based protocols we use to protect your vaginal health, "
                       "manage side effects, and support your long-term quality of life. "
@@ -280,7 +287,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
         ["The Setup",    "1\u20132",         "Minimal symptoms. Begin vaginal dilation planning."],
         ["The Ramp Up",  "3\u20134",         "Diarrhea begins. Vaginal irritation starts. Fatigue increases."],
         ["The Peak",     "5\u20137",         "Side effects strongest. Brachytherapy procedures. Lean on your team."],
-        ["The Recovery", "2\u20136 post-RT", "Side effects often persist briefly, then slowly improve."],
+        ["The Recovery", "1\u20136 weeks\npost-RT", "Bowel, bladder, and vaginal/vulvar soreness often stay at their worst for 1\u20132 weeks after finishing, then improve over 2\u20136 weeks."],
     ]
     story.append(table_simple(
         ["Phase", "Weeks", "What to Expect"],
@@ -293,14 +300,19 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(section("The Golden Rules"))
 
     rules = [
-        ("1. Vaginal Dilator Use is Strongly Recommended",
-         "Radiation causes scar tissue that can narrow the vagina. ABS/ASTRO consensus and international guidelines "
-         "recommend regular dilator use to prevent stenosis. Without dilation, vaginal exams may become difficult "
-         "and intimacy painful. Aim for 3\u20135 times weekly, long-term."),
+        ("1. Vaginal Health &amp; Dilators: Ask About a Plan",
+         "Radiation can make the vagina shorter, tighter, or drier. After the tissue has healed, your care team may "
+         "suggest a dilator or comfortable vaginal activity. A common example is 2\u20133 times weekly, but your plan "
+         "should fit your body and goals."),
         ("2. Stay Ahead of Diarrhea",
-         "Start a low-residue diet in week 1, not after diarrhea begins. Take loperamide proactively. Track frequency."),
-        ("3. Hydrate Aggressively",
-         "Cisplatin + diarrhea = severe dehydration risk. Drink 8\u201312 cups daily. Use Pedialyte for electrolyte replacement."),
+         "Keep eating a balanced diet while your bowel movements are normal. If stools become loose, choose foods "
+         "that are easy to tolerate for a short time and keep eating protein. Bananas, rice, applesauce, and toast "
+         "may help, but they are not a complete diet. Call your care team if diarrhea is new, worsening, or hard "
+         "to control."),
+        ("3. Stay Hydrated",
+         "Diarrhea or chemotherapy can increase dehydration risk. Your team will give you a personal hydration goal "
+         "for treatment and chemo days, especially if you have heart or kidney conditions. Oral rehydration or "
+         "electrolyte drinks can help if diarrhea develops."),
         ("4. Talk About What\u2019s Uncomfortable",
          "Sexual health, menopause, body image, and intimacy concerns are normal. We\u2019ve heard it all. Ask for support."),
     ]
@@ -321,7 +333,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Tucks medicated pads:</b> Witch hazel-soaked pads for comfort"))
 
     story.append(sub("Sitz Baths"))
-    story.append(body("Warm water soaking reduces pain, promotes healing, and prevents infection."))
+    story.append(body("A warm sitz bath may soothe soreness and rinse the area, but it does not prevent infection. "
+                      "Wash gently, pat dry, and use only creams, powders, numbing medicines, or dressings approved "
+                      "by your radiation team. Call the same day for wet or open skin, blisters, bleeding, bad odor, "
+                      "pus, fever, or worsening pain."))
     story.append(bullet("<b>How often:</b> 2\u20134 times daily, especially after bowel movements"))
     story.append(bullet("<b>Temperature:</b> Warm (not hot), comfortable to touch"))
     story.append(bullet("<b>Duration:</b> 15 minutes per soak"))
@@ -335,8 +350,6 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("Clothing &amp; Moisture Management"))
     story.append(bullet("<b>Underwear:</b> Loose, cotton only. No thongs. Consider going commando at home."))
-    story.append(bullet("<b>Cornstarch powder:</b> In skin folds (groin, gluteal folds) to prevent moisture breakdown. "
-                        "Use sparingly."))
     story.append(bullet("<b>Avoid:</b> Tight pants, synthetic fabrics, prolonged sitting"))
 
     story.append(sub("Gentle Washing"))
@@ -347,7 +360,6 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     story.append(sub("When Skin Breaks Down"))
     story.append(body("If skin becomes raw, blistered, weepy, or has open sores: <b>Tell your nurse immediately.</b>"))
-    story.append(bullet("Silver sulfadiazine cream (for bacterial prevention)"))
     story.append(bullet("Hydrogel dressings"))
     story.append(bullet("Mepilex foam pads (advanced wound care)"))
 
@@ -357,19 +369,20 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 2: VAGINAL HEALTH ────────────────────────
     story.append(section("Section 2 — Vaginal Health"))
-    story.append(callout("<b>This is one of the most important sections of this guide.</b> Vaginal dilation helps prevent "
+    story.append(callout("<b>This is one of the most important sections of this guide.</b> Vaginal dilation may help prevent "
                           "stenosis. Reported rates of vaginal stenosis after pelvic RT range from 30\u201388% without "
-                          "intervention. Consistent dilation significantly reduces this risk. This requires long-term commitment."))
+                          "intervention. Dilation after healing may reduce this risk for some people, though the evidence is limited."))
 
     story.append(sub("The Vaginal Dilator Protocol"))
     story.append(bold("Why Dilators Matter"))
     story.append(body("Radiation causes scar tissue that can narrow and shorten the vagina. Without regular dilation, "
                       "vaginal stenosis may develop within weeks to months, making exams difficult and intimacy painful. "
-                      "Dilators help prevent this process, though some degree of change may still occur."))
+                      "Dilators may help prevent this process, though some degree of change may still occur."))
 
     story.append(bold("When to Start"))
-    story.append(body("Begin 2\u20134 weeks after all radiation (including brachytherapy) ends. Your care team will tell "
-                      "you the exact timing."))
+    story.append(body("Start only after the tissue has healed and your care team says it is safe. A common example "
+                      "is 2\u20133 times each week after healing, but the start time, size, schedule, and length of use "
+                      "should be individualized."))
 
     story.append(bold("Choosing Your Size"))
     story.append(body("Dilator sets come in 3\u20134 progressive sizes. Start with the smallest size that feels snug but "
@@ -383,9 +396,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(numbered(5, "Remove slowly. Breathe. Relax."))
 
     story.append(bold("Frequency &amp; Duration"))
-    story.append(bullet("<b>Frequency:</b> 3\u20135 times weekly, minimum. More is better."))
-    story.append(bullet("<b>Duration:</b> Long-term (ideally lifelong). If you skip more than 2\u20133 weeks, stenosis risk increases. Consistency is key."))
-    story.append(bullet("<b>Intercourse counts:</b> Regular vaginal intercourse (3+ times/week) can substitute for dilator use."))
+    story.append(body("Radiation can make the vagina shorter, tighter, or drier. After the tissue has healed, a "
+                      "dilator or comfortable vaginal activity may help keep it open for exams or sex. Your care "
+                      "team should choose the start time, size, and schedule with you. Never force the dilator. Stop "
+                      "and call for severe or worsening pain, heavy or repeated bleeding, fever, bad-smelling "
+                      "discharge, or concern that the tissue has not healed. Tell your team if past trauma or pelvic "
+                      "exams make this difficult so the plan can be changed or declined."))
 
     story.append(bold("Cleaning"))
     story.append(body("Wash with mild soap and warm water after each use. Dry with a clean towel. Store in a cool, dry place."))
@@ -414,12 +430,13 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Avoid intercourse:</b> During external radiation and brachytherapy"))
     story.append(bullet("<b>Resume:</b> 2\u20134 weeks post-treatment (ask your team for exact timing)"))
     story.append(bullet("<b>Resume slowly:</b> Use plenty of lubricant, choose comfortable positions, communicate with partner"))
-    story.append(bullet("<b>Counts as dilation:</b> Regular vaginal intercourse (3+ times/week) prevents stenosis"))
 
     # ── SECTION 3: BRACHYTHERAPY ─────────────────────────
     story.append(section("Section 3 — Brachytherapy: What to Expect"))
-    story.append(body("Brachytherapy is internal radiation therapy delivered directly to your cervix or uterus via a specialized "
-                      "applicator. It is a key part of your treatment and is highly effective."))
+    story.append(body("For locally advanced cervical cancer, image-guided brachytherapy is a key part of treatment "
+                      "and cannot usually be replaced by external radiation alone. The full course of external "
+                      "radiation and brachytherapy should usually finish within 56 days. Tell your care team right "
+                      "away about missed visits or barriers such as transportation, pain, or scheduling."))
 
     story.append(sub("What Happens During the Procedure"))
     story.append(body("You will lie on a treatment table with your legs in stirrups (similar to a gynecology exam). "
@@ -427,23 +444,29 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "The procedure typically lasts 30\u201360 minutes."))
 
     story.append(sub("Cramping &amp; Pain Management"))
-    story.append(body("Cramping is normal and expected. Pain does not mean something is wrong."))
-    story.append(bullet("<b>Before the procedure:</b> Take Tylenol (acetaminophen) 500\u20131000 mg and eat a light meal"))
-    story.append(bullet("<b>If prescribed:</b> Take anti-anxiety medication (Ativan) 30 minutes before if you\u2019re nervous"))
+    story.append(body("Mild cramping is common during and shortly after the procedure, and your team can help keep "
+                      "you comfortable. <b>Call us right away for severe or worsening pain, a fever of 100.4\u00b0F "
+                      "(38.0\u00b0C) or higher, or heavy bleeding.</b>"))
+    story.append(body("Follow the written fasting and medicine instructions for your procedure. Ask your care team "
+                      "before eating or taking pain, anxiety, diabetes, or blood-thinning medicine. Some procedures "
+                      "use anesthesia or sedation and require an adult to take you home."))
     story.append(bullet("<b>After the procedure:</b> Cramping usually subsides within a few hours. Heating pad helps."))
 
     story.append(sub("Vaginal Discharge After Brachytherapy"))
-    story.append(body("You may have increased discharge, blood-tinged fluid, or spotting for 1\u20132 days after. This is normal. "
-                      "Use panty liners. If heavy bleeding occurs, call your team."))
+    story.append(body("You may have increased discharge, blood-tinged fluid, or spotting for 1\u20132 days after. This is common. "
+                      "Use panty liners (not tampons). <b>Go to the emergency department now</b> for heavy bleeding "
+                      "(soaking through more than 1 pad per hour); call your team for lighter persistent bleeding, "
+                      "worsening pain, or a fever of 100.4\u00b0F (38.0\u00b0C) or higher."))
 
     # ── SECTION 4: DIARRHEA MANAGEMENT ──────────────────
-    story.append(section("Section 4 — Diarrhea Management"))
-    story.append(callout("Diarrhea is the #1 side effect of pelvic radiation. It is almost always treatable. "
-                          "The key is staying ahead of it with diet, hydration, and medications."))
+    story.append(section("Section 4 \u2014 Diarrhea Management"))
+    story.append(callout("Diarrhea is a common side effect of pelvic radiation and is usually manageable with "
+                          "individualized diet, hydration, and team-guided medications."))
 
-    story.append(sub("Dietary Strategy: Low-Residue Diet"))
-    story.append(body("Start a low-residue diet in <b>week 1</b>, not after diarrhea begins."))
-    story.append(bold("Safe Foods (eat these):"))
+    story.append(sub("Eating During Treatment"))
+    story.append(body("Keep eating a balanced diet while your bowel movements are normal. If stools become loose, "
+                      "choose foods that are easy to tolerate for a short time and keep eating protein."))
+    story.append(bold("If stools become loose, foods often easier to tolerate:"))
     story.append(bullet("White rice, pasta, white bread"))
     story.append(bullet("Bananas, applesauce, canned peaches (no skin)"))
     story.append(bullet("Boiled potatoes without skin"))
@@ -451,7 +474,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Plain oatmeal, Cream of Rice"))
     story.append(bullet("Broth-based soups"))
     story.append(spacer(3))
-    story.append(bold("Avoid (increases diarrhea):"))
+    story.append(bold("Foods that may worsen loose stools for some people:"))
     story.append(bullet("Raw vegetables, salads, whole grains, bran, seeds, nuts"))
     story.append(bullet("Beans, legumes, lentils"))
     story.append(bullet("Dairy if lactose intolerant"))
@@ -459,79 +482,81 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("Caffeine, alcohol, artificial sweeteners"))
 
     story.append(sub("The BRAT Diet When Diarrhea Strikes"))
-    story.append(body("If diarrhea starts or worsens, switch immediately to <b>B</b>ananas, <b>R</b>ice (white, plain), "
-                      "<b>A</b>pplesauce, <b>T</b>oast (white bread only)."))
+    story.append(body("Bananas, rice, applesauce, and toast may help, but they are not a complete diet. Call your care "
+                      "team if diarrhea is new, worsening, or hard to control."))
 
-    story.append(sub("Loperamide (Imodium) Protocol"))
-    story.append(body("Use loperamide proactively:"))
-    story.append(bullet("<b>Dose:</b> 4 mg after the first loose stool of the day"))
-    story.append(bullet("<b>Then:</b> 2 mg after each additional loose stool"))
-    story.append(bullet("<b>Maximum:</b> 16 mg per day"))
+    story.append(sub("Loperamide (Imodium)"))
+    story.append(body("Do not take an anti-diarrhea medicine before symptoms begin unless your care team tells you "
+                      "to. If diarrhea starts, call your care team and ask whether loperamide is safe for you and how "
+                      "to take it. Do not take it before calling if you have fever, blood or mucus in the stool, "
+                      "strong or worsening belly pain, a swollen belly, vomiting, or trouble passing gas."))
     story.append(callout("Important: Do NOT use loperamide if you have fever or blood in stool (may indicate infection). "
                           "Call us first."))
 
     story.append(sub("Hydration Strategy"))
-    story.append(body("Diarrhea + chemotherapy = severe dehydration risk."))
-    story.append(bullet("<b>Daily fluid intake:</b> 8\u201312 cups minimum"))
+    story.append(body("Diarrhea or chemotherapy can cause dehydration. Your team will give you a personal hydration "
+                      "goal for treatment and chemo days, especially if you have heart or kidney conditions."))
     story.append(bullet("<b>Electrolyte replacement:</b> Pedialyte, Gatorade, or coconut water"))
     story.append(bullet("<b>Broth:</b> Warm chicken or vegetable broth for fluid + sodium"))
-    story.append(bullet("<b>Avoid:</b> Caffeine, alcohol, sugary drinks"))
+    story.append(bullet("<b>Limit if stools are loose:</b> Caffeine, alcohol, very sugary drinks"))
 
-    story.append(sub("Probiotics (Evidence-Supported)"))
-    story.append(body("<b>Lactobacillus-based probiotics</b> have evidence for preventing pelvic radiation diarrhea. "
-                      "A randomized trial (Linn et al., 2019) found that Lactobacillus + Bifidobacterium reduced diarrhea "
-                      "incidence from 82% to 54%."))
-    story.append(bullet("<b>Best options:</b> VSL#3 (~$50\u201360) or Culturelle (~$20)"))
-    story.append(bullet("<b>When to start:</b> Begin on the first day of treatment. Continue throughout."))
-    story.append(callout("Note: Yeast-based probiotics (S. boulardii) are NOT effective for pelvic RT diarrhea. "
-                          "Stick with Lactobacillus/Bifidobacterium strains."))
+    story.append(sub("Probiotics (Ask Your Team First)"))
+    story.append(body("Some studies (such as Linn et al., 2019) suggest certain <b>Lactobacillus/Bifidobacterium</b> "
+                      "probiotics may lower pelvic radiation diarrhea, though study certainty is limited and products vary. "
+                      "<b>Ask your oncology team before starting any probiotic</b>, especially if your white blood cell "
+                      "counts are low or you have a port or central line."))
 
     story.append(sub("Tracking Bowel Movements"))
     story.append(body("Keep a simple log: frequency, consistency, blood/mucus, urgency. Bring to each visit."))
 
     # ── SECTION 5: BLADDER CARE ──────────────────────────
-    story.append(section("Section 5 — Bladder Care"))
-    story.append(callout("Urinary symptoms are common but treatable. Frequency, urgency, and burning usually peak in weeks 5\u20136."))
+    story.append(section("Section 5 \u2014 Bladder Care"))
+    story.append(callout("Urinary symptoms are common and treatable. Frequency, urgency, and burning often peak later in treatment."))
 
     story.append(sub("Urinary Frequency &amp; Urgency"))
-    story.append(body("You may urinate more frequently and with greater urgency. This is temporary."))
-    story.append(bullet("<b>Hydrate normally</b> despite frequency (dehydration makes symptoms worse)"))
-    story.append(bullet("<b>Avoid bladder irritants:</b> Caffeine, alcohol, spicy foods, artificial sweeteners"))
-    story.append(bullet("<b>Urinate on a schedule:</b> Every 2\u20133 hours during the day to maintain comfort"))
+    story.append(body("You may urinate more frequently and with greater urgency. This is usually temporary."))
+    story.append(bullet("<b>Follow your fluid goal</b> despite frequency (dehydration makes bladder irritation worse)"))
+    story.append(bullet("<b>Limit triggers that bother you:</b> Caffeine, alcohol, spicy foods, artificial sweeteners"))
 
     story.append(sub("Urinary Burning (Dysuria)"))
-    story.append(body("If urination burns, try:"))
-    story.append(bullet("<b>Pyridium (phenazopyridine):</b> Over-the-counter pain reliever; turns urine orange"))
-    story.append(bullet("<b>Cranberry juice or supplements:</b> May help prevent UTI"))
-    story.append(bullet("<b>Sitting sitz baths:</b> 15 minutes 2\u20133 times daily"))
-    story.append(bullet("<b>Urinating after intercourse:</b> Flushing bacteria reduces UTI risk"))
+    story.append(body("Burning or urgency can come from radiation, dehydration, infection, or blockage. Call your "
+                      "care team before using a urine-numbing medicine; it eases symptoms but does not treat an "
+                      "infection."))
+    story.append(body("Comfort steps that may help:"))
+    story.append(bullet("<b>Sitz baths:</b> May soothe the area \u2014 ask your care team how often"))
+    story.append(bullet("<b>After healing, once intercourse resumes:</b> Urinating afterward can help lower UTI risk"))
 
-    story.append(sub("Signs of Urinary Tract Infection (UTI)"))
-    story.append(body("<b>Call if you have:</b> Fever over 100.4\u00b0F, painful urination with urgency, blood in urine, "
-                      "cloudy or foul-smelling urine, or inability to urinate for 8+ hours."))
+    story.append(sub("Trouble Passing Urine &amp; Signs of Infection"))
+    story.append(body("<b>Go to the emergency department now</b> if you cannot pass urine and your lower belly feels "
+                      "painful or full \u2014 do not wait eight hours. <b>Call your care team the same day</b> for signs "
+                      "of a urinary tract infection, including cloudy or foul-smelling urine, burning with urgency, "
+                      "blood in your urine, or a fever of 100.4\u00b0F (38.0\u00b0C) or higher."))
 
     # ── SECTION 6: PAIN MANAGEMENT ───────────────────────
-    story.append(section("Section 6 — Pain Management"))
-    story.append(callout("Pain from GYN radiation is real and expected. Uncontrolled pain makes eating, sleeping, "
-                          "and daily life impossible. We adjust your regimen at every visit."))
+    story.append(section("Section 6 \u2014 Pain Management"))
+    story.append(callout("Pain from pelvic radiation is real and expected. Uncontrolled pain makes eating, sleeping, "
+                          "and daily life difficult. We adjust your regimen at every visit."))
 
     story.append(sub("Pelvic &amp; Vulvar Pain"))
-    story.append(body("Localized pain peaks in weeks 5\u20137. Management options:"))
-    story.append(bullet("<b>Topical lidocaine cream:</b> Apply to vulva 3\u20134 times daily for numbing"))
-    story.append(bullet("<b>Sitz baths:</b> 2\u20134 times daily with warm water"))
+    story.append(body("Localized pain often peaks later in treatment."))
+    story.append(body("Ask your care team for a written pain and bowel plan. Ask which pain medicine is safe, how to "
+                      "use it, and what to do if it does not help. Do not put numbing medicine on raw or open skin "
+                      "unless your care team approves it. If you start an opioid, ask your care team which "
+                      "constipation medicine is right for your current bowel symptoms."))
+    story.append(body("Other options to ask about:"))
+    story.append(bullet("<b>Sitz baths:</b> Warm water soaks \u2014 ask your care team how often"))
     story.append(bullet("<b>Gabapentin:</b> Prescription nerve pain medication; ask your doctor"))
 
     story.append(sub("Brachytherapy Cramping"))
-    story.append(body("Cramping is expected and manageable:"))
-    story.append(bullet("<b>Tylenol:</b> 500\u20131000 mg every 6 hours, scheduled"))
-    story.append(bullet("<b>Ibuprofen:</b> 400\u2013600 mg every 6\u20138 hours (if not contraindicated)"))
+    story.append(body("Mild cramping is common and manageable. Call us right away for severe or worsening pain, fever "
+                      "of 100.4\u00b0F (38.0\u00b0C) or higher, or heavy bleeding:"))
     story.append(bullet("<b>Heating pad:</b> 15 minutes at a time, several times daily"))
 
     story.append(sub("Constipation Warning"))
-    story.append(body("Opioid pain medications cause constipation. If prescribed opioids:"))
-    story.append(bullet("Start Colace (docusate) and MiraLAX on the same day"))
-    story.append(bullet("Increase fiber and fluids"))
-    story.append(bullet("Do NOT wait for constipation — prevent it"))
+    story.append(body("Opioid pain medications can cause constipation, which must be balanced carefully if you also "
+                      "have radiation diarrhea."))
+    story.append(bullet("<b>Ask your care team how to manage constipation without worsening diarrhea</b> \u2014 do not "
+                        "add high-fiber supplements or laxatives on your own without checking first."))
 
     # ── SECTION 7: PREMATURE MENOPAUSE ───────────────────
     story.append(section("Section 7 — Premature Menopause"))
@@ -587,25 +612,28 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "before treatment, your ovarian function may be preserved. Ask your team if this was done."))
 
     story.append(sub("Immunotherapy: Pembrolizumab (If Prescribed)"))
-    story.append(body("The KEYNOTE-A18 trial demonstrated that adding pembrolizumab to chemoradiation "
-                      "improved progression-free survival in locally advanced cervical cancer. If your team "
-                      "prescribes pembrolizumab, be aware of potential <b>immune-related adverse events (irAEs)</b>:"))
+    story.append(body("Pembrolizumab is added to chemoradiation for selected stage III to IVA cervical cancers. "
+                      "KEYNOTE-A18 found that it improved both the time before cancer worsened and overall survival. "
+                      "It is not used for every cervical or gynecologic cancer. Ask your care team whether this "
+                      "section applies to you."))
     story.append(bullet("<b>Thyroid dysfunction:</b> Fatigue, weight changes, feeling cold or hot. Blood tests will monitor this."))
     story.append(bullet("<b>Skin rash:</b> Can range from mild to severe. Report any new rash promptly."))
     story.append(bullet("<b>Colitis:</b> Diarrhea beyond what is expected from radiation. Report if diarrhea worsens suddenly."))
     story.append(bullet("<b>Hepatitis:</b> Liver inflammation detected on blood work. Regular labs will monitor."))
     story.append(bullet("<b>Pneumonitis:</b> New cough or shortness of breath not explained by other causes."))
-    story.append(callout("<b>Key point:</b> irAEs can occur weeks to months after starting immunotherapy and may mimic "
-                          "radiation side effects. Report ANY new or worsening symptoms promptly\u2014early detection is critical "
-                          "for safe management. Most irAEs are reversible when caught early."))
+    story.append(callout("Immune side effects can be serious or life-threatening. They can affect almost any organ "
+                          "and may begin during treatment or after treatment ends. Some hormone problems may be "
+                          "permanent. Call the same day for new or worsening diarrhea, belly pain, cough, trouble "
+                          "breathing, rash, yellow skin or eyes, severe weakness, confusion, vision changes, or a "
+                          "major change in thirst or urination."))
     story.append(spacer(4))
 
     story.append(sub("INTERLACE: Induction Chemotherapy Timing"))
-    story.append(body("The INTERLACE trial showed that giving induction chemotherapy (carboplatin + paclitaxel) "
-                      "<b>before</b> chemoradiation (rather than concurrent chemo alone) improved survival in locally "
-                      "advanced cervical cancer. If your team uses this approach, expect 6 weeks of induction chemo "
-                      "before starting radiation. Side effects of induction (nausea, neuropathy, hair thinning) will be "
-                      "managed before radiation begins."))
+    story.append(body("Some people with locally advanced cervical cancer receive carboplatin and paclitaxel before "
+                      "chemoradiation. This improved survival in the INTERLACE trial but also caused more serious side "
+                      "effects. It is not right for every stage or every patient, and side effects may continue into "
+                      "radiation. INTERLACE treatment and pembrolizumab treatment are different strategies and should "
+                      "not be combined automatically. Ask your care team which plan fits your cancer."))
     story.append(spacer(4))
 
     story.append(sub("Brachytherapy: Types and What to Expect"))
@@ -624,16 +652,17 @@ def build_guide(output_path: str, cfg: dict | None = None):
                       "Unintended weight loss may indicate inadequate nutrition or hidden complications."))
 
     story.append(sub("Protein Targets"))
-    story.append(body("Aim for 1.2\u20131.5 g protein per kg body weight daily. Protein repairs radiation damage."))
-    story.append(bullet("<b>Easy sources:</b> Greek yogurt, eggs, cheese, chicken, fish, nuts, seeds, protein shakes"))
-    story.append(bullet("<b>Protein supplements:</b> Boost VHC (24g protein, ~$55/27pk) or Ensure Max Protein (30g, ~$28/12pk)"))
+    story.append(body("Aim for about 1.2\u20131.5 g of protein per kg body weight daily to help repair radiation damage. "
+                      "Your dietitian sets your exact target."))
+    story.append(bullet("<b>Easy sources:</b> Greek yogurt, eggs, cheese, chicken, fish, nuts, seeds, protein shakes (as tolerated)"))
 
     story.append(sub("Hydration"))
-    story.append(body("Drink 8\u201312 cups of fluid daily. On cisplatin chemo days: drink 3 liters."))
-    story.append(bullet("<b>Water:</b> Preferred, but boring"))
-    story.append(bullet("<b>Pedialyte or electrolyte drinks:</b> Better than water alone for dehydration"))
+    story.append(body("<b>Your team will give you a personal hydration goal for treatment and chemo days</b>, "
+                      "tailored to your regimen and any heart or kidney conditions."))
+    story.append(bullet("<b>Water:</b> Good everyday choice"))
+    story.append(bullet("<b>Pedialyte or electrolyte drinks:</b> Helpful if diarrhea or vomiting occurs"))
     story.append(bullet("<b>Broth:</b> Warm and nourishing"))
-    story.append(bullet("<b>Herbal tea:</b> Decaffeinated only (caffeine dehydrates)"))
+    story.append(bullet("<b>Decaffeinated tea:</b> Gentle option (limit caffeine if it worsens diarrhea or bladder symptoms)"))
 
     story.append(sub("Freezer Meal Prep"))
     story.append(body("When fatigue peaks (weeks 5\u20137), home-cooked meals disappear. Before treatment starts:"))
@@ -664,7 +693,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Avoid screens:</b> 1 hour before bed"))
     story.append(bullet("<b>Bathroom plan:</b> If diarrhea wakes you, have a comfortable routine set up"))
 
-    story.append(sub("Body Image &amp; Femininity"))
+    story.append(sub("Body Image, Identity &amp; Intimacy"))
     story.append(body("Cancer in intimate areas, plus menopause symptoms, hair loss, and surgical scars can profoundly affect "
                       "self-image. This is normal. Seek support:"))
     story.append(bullet("<b>Professional counseling:</b> Individual therapy or psychology services"))
@@ -673,8 +702,9 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(bullet("<b>Gradual intimacy:</b> Rebuilding sexual confidence takes time; rushing is unhelpful"))
 
     story.append(sub("Not Radioactive"))
-    story.append(body("After external radiation ends (and always during brachytherapy), you are <b>not radioactive.</b> "
-                      "You are safe to be hugged, kissed, and held by anyone — partners, children, grandchildren."))
+    story.append(body("External-beam radiation does not make you radioactive. During high-dose-rate brachytherapy, "
+                      "the radiation source is inside the applicator only during treatment and is removed before you "
+                      "leave. Ask your care team whether your type of brachytherapy has any special safety rules."))
 
     story.append(sub("Caregiver Support"))
     story.append(body("Caregivers often experience anxiety, fatigue, and helplessness. Include them in visits. "
@@ -686,8 +716,11 @@ def build_guide(output_path: str, cfg: dict | None = None):
 
     # ── SECTION 10: FERTILITY & CONTRACEPTION ────────────
     story.append(section("Section 10 — Fertility &amp; Contraception"))
-    story.append(callout("Radiation can damage eggs and sperm. Birth control is essential during treatment. "
-                          "Discuss fertility preservation BEFORE treatment if it\u2019s important to you."))
+    story.append(callout("Pelvic radiation can damage the ovaries and uterus and may make pregnancy difficult, unsafe, "
+                          "or impossible. If future children may matter to you, or you are unsure, ask for an urgent "
+                          "fertility visit before treatment. Options may include freezing eggs, embryos, or ovarian "
+                          "tissue, or moving the ovaries. Moving the ovaries does not protect the uterus or guarantee "
+                          "fertility."))
 
     story.append(sub("Fertility Preservation BEFORE Treatment"))
     story.append(body("If you want future pregnancies, discuss options with a reproductive endocrinologist <b>before</b> radiation begins:"))
@@ -697,9 +730,10 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(body("These options are time-sensitive. Discuss immediately if you\u2019re of reproductive age."))
 
     story.append(sub("Birth Control During &amp; After Treatment"))
-    story.append(body("Effective contraception is mandatory during treatment and for 1\u20132 years after (depending on cancer type). "
-                      "Discuss best options with your oncologist and gynecologist."))
-    story.append(bullet("<b>Intrauterine device (IUD):</b> Copper (non-hormonal) is safe for most cancers"))
+    story.append(body("Cancer treatment can harm a pregnancy. Ask your oncology team for a written birth-control plan "
+                      "and a stop date based on your medicines and treatment. Do not assume that missed periods mean "
+                      "pregnancy is impossible. Ask before placing, removing, or keeping an IUD during pelvic "
+                      "radiation or brachytherapy."))
     story.append(bullet("<b>Hormonal methods:</b> Discuss safety with your oncologist — depends on cancer type"))
 
     story.append(sub("Permanent Menopause"))
@@ -709,28 +743,56 @@ def build_guide(output_path: str, cfg: dict | None = None):
     # ── RED FLAGS ────────────────────────────────────────
     story.append(PageBreak())
     story.append(section("Red Flags: When to Call Immediately"))
-    story.append(callout("<b>Do NOT wait if you experience any of the following:</b>"))
+    story.append(body("<b>Call 911 immediately</b> for chest pain, severe trouble breathing, fainting, coughing blood, "
+                      "or sudden new confusion."))
+    story.append(body("<b>Go to the emergency department now</b> for heavy vaginal bleeding (soaking through more "
+                      "than 1 pad per hour), severe belly or pelvic pain, inability to pass urine, or a <b>fever of "
+                      "100.4\u00b0F (38.0\u00b0C) or higher</b> while on chemotherapy with known or possible low white "
+                      "blood cell counts (neutropenia), shaking chills, or feeling very ill (tell the ER you are on "
+                      "chemotherapy). If you have one-sided leg swelling WITH chest pain or trouble breathing, call 911."))
+    story.append(body("<b>Call our clinic the same day</b> for the other warning signs below (including a fever of "
+                      "100.4\u00b0F (38.0\u00b0C) or higher if you are not on chemotherapy and feel otherwise stable)."))
+    story.append(spacer(4))
 
     red_flag_data = [
-        ["Fever over 100.4\u00b0F", "May indicate serious infection"],
-        ["Heavy vaginal bleeding\n(soaking pad/hour)", "Needs immediate evaluation"],
-        ["Unable to keep liquids down\nfor 24 hours", "Severe dehydration"],
-        ["6+ watery stools per day", "Severe diarrhea; dehydration risk"],
-        ["Blood in urine or stool", "Hemorrhagic cystitis or rectal bleeding"],
-        ["No urination for 8+ hours", "Severe dehydration or urinary retention"],
-        ["Uncontrolled pain", "Stronger medications available; don\u2019t suffer"],
-        ["Foul-smelling vaginal discharge\nwith fever", "Possible infection"],
-        ["New leg swelling (one side only)", "Possible DVT or lymphedema"],
-        ["Severe abdominal pain", "May indicate serious complication"],
+        ["Chest pain, severe trouble breathing, or fainting",
+         "Possible blood clot in lung (PE) or heart emergency",
+         "Call 911"],
+        ["Heavy vaginal bleeding\n(soaking more than 1 pad/hour)",
+         "Risk of severe blood loss; needs emergency evaluation",
+         "Go to ER now"],
+        ["Fever of 100.4\u00b0F (38.0\u00b0C) or higher",
+         "May indicate serious infection; neutropenic fever risk on chemotherapy",
+         "Go to ER now if on chemo w/ possible neutropenia or shaking chills; otherwise call clinic same day"],
+        ["Severe abdominal or pelvic pain",
+         "May indicate a serious procedural, bowel, or pelvic complication",
+         "Go to ER now"],
+        ["Unable to pass urine\n(painful or full lower belly)",
+         "Urinary retention emergency \u2014 do not wait 8 hours",
+         "Go to ER now"],
+        ["New leg swelling (one side only), warmth, or calf pain",
+         "Possible blood clot (DVT) or lymphedema",
+         "Call clinic same day / urgent check (Call 911 if chest pain or trouble breathing)"],
+        ["Blood in urine or stool, or cloudy/foul urine with burning &amp; urgency",
+         "Possible urinary infection, radiation cystitis, or rectal bleeding",
+         "Call clinic same day (Go to ER if heavy bleeding)"],
+        ["Foul-smelling vaginal discharge",
+         "Possible pelvic or vaginal infection",
+         "Call clinic same day (Go to ER if fever of 100.4\u00b0F (38.0\u00b0C) or higher on chemo)"],
+        ["Uncontrolled pain, repeated vomiting, or worsening diarrhea",
+         "Needs stronger medicines, fluids, or immunotherapy toxicity review",
+         "Call clinic same day"],
     ]
 
     rf_table = Table(
-        [[Paragraph("Red Flag", ST["table_header"]),
-          Paragraph("Why It Matters", ST["table_header"])]] +
+        [[Paragraph("Red Flag", ST["red_flag_header"]),
+          Paragraph("Why It Matters", ST["red_flag_header"]),
+          Paragraph("Action", ST["red_flag_header"])]] +
         [[Paragraph(flag, ST["table_cell_bold"]),
-          Paragraph(reason, ST["table_cell"])]
-         for flag, reason in red_flag_data],
-        colWidths=[2.2*inch, 4.3*inch],
+          Paragraph(reason, ST["table_cell"]),
+          Paragraph(action, ST["table_cell_bold"])]
+         for flag, reason, action in red_flag_data],
+        colWidths=[1.95*inch, 2.85*inch, 1.9*inch],
         repeatRows=1,
     )
     rf_table.setStyle(TableStyle([
@@ -745,6 +807,12 @@ def build_guide(output_path: str, cfg: dict | None = None):
         ("BOTTOMPADDING",(0, 0),(-1, -1), 6),
     ]))
     story.append(rf_table)
+    story.append(spacer(6))
+    story.append(body("Call the oncology team the same day for repeated vomiting, trouble keeping liquids or medicines "
+                      "down, much less urine, diarrhea that is new or clearly above your usual number, diarrhea that wakes "
+                      "you at night, or any new ongoing diarrhea while receiving immunotherapy. Call sooner or go to the ER "
+                      "for fever of 100.4\u00b0F (38.0\u00b0C) or higher on chemotherapy, heavy bleeding, severe belly pain "
+                      "or swelling, dizziness, or confusion."))
     story.append(spacer(10))
     story.append(bold("When in doubt, call. We\u2019d rather hear from you and reassure you than have you suffer in silence."))
 
@@ -752,15 +820,17 @@ def build_guide(output_path: str, cfg: dict | None = None):
     story.append(section("Section 11 — Long-Term Follow-Up"))
     story.append(callout("Survivorship planning begins now. Your long-term quality of life depends on proactive care."))
 
-    story.append(sub("Vaginal Dilation (Lifelong)"))
-    story.append(body("Continue vaginal dilation 3\u20135 times weekly for life. Skipping more than 2 weeks risks stenosis."))
+    story.append(sub("Vaginal Dilation Over Time"))
+    story.append(body("Your care team will help you decide how long to keep using a dilator or comfortable vaginal "
+                      "activity. A common example is 2\u20133 times each week after healing, but the plan should be "
+                      "individualized. If it is painful or not helping, tell your team so the plan can be changed."))
 
     story.append(sub("Pelvic Floor Physical Therapy"))
     story.append(body("Your oncologist may refer you to a pelvic floor PT specialist (typically a physical therapist with "
                       "specialized training). PT can address pain, tension, and sexual dysfunction."))
 
     story.append(sub("Sexual Health Rehabilitation"))
-    story.append(body("Sexual function rarely returns spontaneously after treatment. Rehabilitation strategies include:"))
+    story.append(body("Sexual comfort and intimacy often take time and support to rebuild after pelvic treatment. Rehabilitation strategies include:"))
     story.append(bullet("Gradual exposure (touching, non-penetrative intimacy, then intercourse)"))
     story.append(bullet("Adequate lubrication (always)"))
     story.append(bullet("Communication with partner"))
@@ -776,18 +846,22 @@ def build_guide(output_path: str, cfg: dict | None = None):
                         "Tell your team immediately if you notice any swelling."))
 
     story.append(sub("Bowel Habits"))
-    story.append(body("Your \u201cnew normal\u201d bowel habit (frequency, consistency) may differ from pre-treatment. "
+    story.append(body("Your long-term bowel habit (frequency, consistency) may differ from pre-treatment. "
                       "Report persistent diarrhea or constipation to your team \u2014 management options exist."))
 
     story.append(sub("Bone Health"))
     story.append(body("If premature menopause occurred: DEXA scan, calcium + vitamin D supplementation, weight-bearing exercise."))
 
     story.append(sub("Cancer Surveillance"))
-    story.append(body("Follow your oncologist\u2019s surveillance schedule (pap smears, imaging, exams). Early detection of recurrence "
-                      "significantly impacts outcomes."))
+    story.append(body("Follow-up depends on your cancer, surgery, and treatment. Visits often include a symptom review "
+                      "and an exam. Pap or HPV tests and scans are used only when they fit your diagnosis, anatomy, or "
+                      "symptoms. Ask for a written follow-up schedule and call sooner for new bleeding, pelvic or back "
+                      "pain, leg swelling, cough, trouble breathing, blood in urine or stool, or unexplained weight loss."))
 
     # ── PRODUCTS TABLE ───────────────────────────────────
-    story.append(section("Recommended Products &amp; Costs"))
+    story.append(section("Supplies to Ask About"))
+    story.append(body("Products and prices change. No brand is required or endorsed. Ask your care team which type of "
+                      "skin product, vaginal moisturizer, lubricant, nutrition drink, or probiotic is safe for you."))
     products = [
         ["Skin Care", "Calmoseptine barrier cream", "~$12", "pharmacies, Amazon"],
         ["Skin Care", "Aquaphor ointment", "~$12", "drugstores"],
@@ -832,35 +906,48 @@ def build_guide(output_path: str, cfg: dict | None = None):
     ]))
     story.append(prod_table)
     story.append(spacer(6))
-    story.append(callout("Prescriptions (pain medications, anti-nausea, gabapentin, antiemetics) will be sent to your pharmacy "
-                          "by your care team."))
+    story.append(callout("If your care team prescribes medications (such as pain or anti-nausea medicines), they "
+                          "will send them to your pharmacy and review how to take them."))
 
     # ── CONTACT INFO ────────────────────────────────────────
     story.append(section("Important Contact Information"))
     story.append(spacer(6))
 
-    story.append(sub(f"{cfg['institution']} — {cfg['specialty']}"))
-    story.append(body(cfg["address_1"]))
-    story.append(spacer(4))
+    _hdr = " \u2014 ".join(p for p in [esc(cfg["institution"]), esc(cfg["specialty"])] if p)
+    if _hdr:
+        story.append(sub(_hdr))
+    if cfg.get("address_1"):
+        story.append(body(esc(cfg["address_1"])))
+        story.append(spacer(4))
     if cfg.get("address_2"):
-        story.append(body(cfg["address_2"]))
+        story.append(body(esc(cfg["address_2"])))
         story.append(spacer(4))
 
-    story.append(sub("Phone"))
-    story.append(bold(f"Appointment Line: {cfg['phone']}"))
+    story.append(sub("Phone &amp; Emergency"))
+    if cfg.get("phone"):
+        story.append(bold(f"Phone: {esc(cfg['phone'])}"))
+    else:
+        story.append(bold("Your care team phone: ___________________________"))
     story.append(spacer(10))
     story.append(bold("If you are experiencing a life-threatening emergency, call 911."))
 
     story.append(spacer(30))
     story.append(hr())
-    _loc = f"{cfg['institution']} \u2014 {cfg['locations']}" if cfg.get('locations') else cfg['institution']
-    story.append(Paragraph(f"<b>{cfg['doctor_name']}</b><br/>"
-                            f"{cfg['specialty']}<br/>"
-                            f"{_loc}<br/>"
-                            f"Document Version {cfg['version']}  |  {cfg['version_date']}",
+    _loc = " \u2014 ".join(p for p in [esc(cfg["institution"]), esc(cfg["locations"])] if p)
+    _close_lines = [p for p in [
+        f"<b>{esc(cfg['doctor_name'])}</b>" if cfg.get("doctor_name") else "",
+        esc(cfg["specialty"]) if cfg.get("specialty") else "",
+        _loc,
+        f"Document Version {esc(cfg['version'])}  |  {esc(cfg['version_date'])}",
+    ] if p]
+    story.append(Paragraph("<br/>".join(_close_lines),
                             ParagraphStyle("closing", parent=ST["body"],
                                            alignment=TA_CENTER, fontSize=9, leading=13,
                                            textColor=GRAY_MED)))
+
+    # Patient journal appendix
+    story.append(PageBreak())
+    story.extend(build_journal_story(journal_config_for_guide("gyn")))
 
     # ── BUILD ───────────────────────────────────────────────
     doc = SimpleDocTemplate(
@@ -870,7 +957,7 @@ def build_guide(output_path: str, cfg: dict | None = None):
         rightMargin=MARGIN_R,
         topMargin=MARGIN_T + 16,   # room for header
         bottomMargin=MARGIN_B,
-        title="GYN Radiotherapy — Supportive Care Guide",
+        title="Supportive Care During Cervical, Uterine, Vaginal, or Vulvar Radiation",
         author=cfg["doctor_name"],
         subject="Patient Supportive Care Guide",
     )
